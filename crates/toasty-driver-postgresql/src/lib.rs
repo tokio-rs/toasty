@@ -21,7 +21,7 @@ mod value;
 pub(crate) use value::Value;
 
 use async_trait::async_trait;
-use std::{borrow::Cow, sync::Arc};
+use std::{borrow::Cow, future::Future, pin::Pin, sync::Arc};
 use toasty_core::{
     Result, Schema,
     driver::{
@@ -89,7 +89,13 @@ pub struct PostgreSQL {
     config: Config,
     #[cfg(feature = "tls")]
     tls: Option<tokio_postgres_rustls::MakeRustlsConnect>,
+    password_provider: Option<PasswordProvider>,
 }
+
+type PasswordFuture =
+    Pin<Box<dyn Future<Output = std::result::Result<String, BoxError>> + Send + 'static>>;
+type PasswordProvider = Arc<dyn Fn() -> PasswordFuture + Send + Sync>;
+type BoxError = Box<dyn std::error::Error + Send + Sync + 'static>;
 
 impl std::fmt::Debug for PostgreSQL {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -98,12 +104,19 @@ impl std::fmt::Debug for PostgreSQL {
             config,
             #[cfg(feature = "tls")]
             tls,
+            password_provider,
         } = self;
+        let url = ConnectionUrl::parse(url)
+            .map_or(Cow::Borrowed(url.as_str()), |url| url.redact_password());
         let mut s = f.debug_struct("PostgreSQL");
-        s.field("url", url);
+        s.field("url", &url);
         s.field("config", config);
         #[cfg(feature = "tls")]
         s.field("tls", &tls.as_ref().map(|_| "MakeRustlsConnect"));
+        s.field(
+            "password_provider",
+            &password_provider.as_ref().map(|_| "PasswordProvider"),
+        );
         s.finish()
     }
 }
@@ -222,10 +235,45 @@ impl PostgreSQL {
             config,
             #[cfg(feature = "tls")]
             tls,
+            password_provider: None,
         })
     }
 
-    async fn connect_with_config(&self, config: Config) -> Result<Connection> {
+    /// Sets a function that returns the password for each new connection.
+    ///
+    /// The provider runs once per connection the driver opens: when the pool
+    /// grows or replaces a connection, and for every `reset_db`
+    /// connection. It does not run when a pooled connection is reused. Its
+    /// result overrides any password in the connection URL. Use it for
+    /// short-lived credentials such as Aurora DSQL IAM authentication tokens.
+    ///
+    /// When the provider fails, connecting fails with
+    /// `driver_operation_failed("PostgreSQL password provider failed")`; the
+    /// provider's own error text is not included because it may contain
+    /// secrets.
+    pub fn password_provider<F, Fut, E>(mut self, provider: F) -> Self
+    where
+        F: Fn() -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = std::result::Result<String, E>> + Send + 'static,
+        E: Into<Box<dyn std::error::Error + Send + Sync>>,
+    {
+        self.password_provider = Some(Arc::new(move || {
+            let fut = provider();
+            Box::pin(async move { fut.await.map_err(Into::into) })
+        }));
+        self
+    }
+
+    async fn connect_with_config(&self, mut config: Config) -> Result<Connection> {
+        if let Some(provider) = &self.password_provider {
+            // The provider's error may contain a token, so it is dropped.
+            let password = provider().await.map_err(|_| {
+                toasty_core::Error::driver_operation_failed(std::io::Error::other(
+                    "PostgreSQL password provider failed",
+                ))
+            })?;
+            config.password(password);
+        }
         #[cfg(feature = "tls")]
         if let Some(ref tls) = self.tls {
             return Connection::connect(config, tls.clone()).await;
@@ -935,6 +983,34 @@ mod tests {
             err.to_string().contains("invalid port"),
             "expected invalid-port error, got: {err}"
         );
+    }
+
+    #[test]
+    fn debug_redacts_url_password() {
+        let pg = PostgreSQL::new("postgresql://alice:url-sentinel@localhost/mydb").unwrap();
+        let debug = format!("{pg:?}");
+        assert!(!debug.contains("url-sentinel"), "{debug}");
+    }
+
+    #[tokio::test]
+    async fn password_provider_error_has_fixed_message() {
+        let pg = PostgreSQL::new("postgresql://127.0.0.1:1/mydb")
+            .unwrap()
+            .password_provider(|| async { Err::<String, _>("error-sentinel") });
+        let err = pg.connect(&ConnectContext::default()).await.unwrap_err();
+        assert!(err.is_driver_operation_failed(), "{err}");
+        assert_eq!(err.to_string(), "PostgreSQL password provider failed");
+    }
+
+    #[tokio::test]
+    async fn password_provider_result_not_exposed() {
+        let pg = PostgreSQL::new("postgresql://127.0.0.1:1/mydb")
+            .unwrap()
+            .password_provider(|| async { Ok::<_, std::io::Error>("pw-sentinel".to_string()) });
+        let err = pg.connect(&ConnectContext::default()).await.unwrap_err();
+        for text in [err.to_string(), format!("{pg:?}"), pg.url().into_owned()] {
+            assert!(!text.contains("pw-sentinel"), "{text}");
+        }
     }
 
     #[test]
