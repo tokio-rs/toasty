@@ -28,7 +28,7 @@ use toasty_core::{
     driver::{
         Capability, ConnectContext, ConnectionUrl, Driver, ExecResponse, Operation, QueryLogConfig,
         log::QueryLog,
-        operation::{RawSqlRet, Transaction, TransactionMode, TypedValue},
+        operation::{IsolationLevel, RawSqlRet, Transaction, TransactionMode, TypedValue},
     },
     schema::db::{self, Table},
     stmt,
@@ -74,6 +74,31 @@ fn is_server_error(err: &toasty_core::Error) -> bool {
     err.is_driver_operation_failed()
         || err.is_serialization_failure()
         || err.is_read_only_transaction()
+}
+
+/// Aurora DSQL runs every transaction at `REPEATABLE READ` and rejects
+/// `BEGIN ISOLATION LEVEL` with any other level, so a `Start` that names a
+/// level is sent without it. Returns `None` when `t` needs no change.
+fn dsql_transaction_start(t: &Transaction) -> Option<Transaction> {
+    let Transaction::Start {
+        isolation: Some(level),
+        read_only,
+        mode,
+    } = *t
+    else {
+        return None;
+    };
+    if level != IsolationLevel::RepeatableRead {
+        tracing::warn!(
+            "Aurora DSQL supports only REPEATABLE READ; running the transaction at \
+             REPEATABLE READ instead of {level:?}"
+        );
+    }
+    Some(Transaction::Start {
+        isolation: None,
+        read_only,
+        mode,
+    })
 }
 
 /// A PostgreSQL [`Driver`] that connects via `tokio-postgres`.
@@ -284,7 +309,8 @@ impl PostgreSQL {
     /// [`identity_cache`](Self::identity_cache)). Migrations run their
     /// statements as written, one per transaction, and wait for each index
     /// build job. Both retry a schema step the server rejects with SQLSTATE
-    /// `40001`.
+    /// `40001`. Transactions run at `REPEATABLE READ` whatever isolation
+    /// level is requested, with a warning when it differs.
     ///
     /// Without this call the driver behaves as plain PostgreSQL; the host
     /// name is never inspected.
@@ -772,6 +798,8 @@ impl toasty_core::driver::Connection for Connection {
                     "PostgreSQL does not support TransactionMode::{mode:?}"
                 )));
             }
+            let dsql_start = self.dsql.as_ref().and_then(|_| dsql_transaction_start(t));
+            let t = dsql_start.as_ref().unwrap_or(t);
             let sql = sql::Serializer::postgresql(&schema.db).serialize_transaction(t);
             let commit_after_abort = matches!(t, Transaction::Commit) && self.aborted;
             let result = self
@@ -1178,6 +1206,76 @@ mod tests {
             err.to_string().contains("invalid port"),
             "expected invalid-port error, got: {err}"
         );
+    }
+
+    /// Plain PostgreSQL runs the transaction at the requested level; with the
+    /// DSQL profile, `BEGIN` is sent without it.
+    #[tokio::test]
+    async fn isolation_level_sent_only_without_dsql() {
+        use toasty_core::driver::Connection as _;
+
+        let Ok(url) = std::env::var("TOASTY_TEST_POSTGRES_URL") else {
+            return;
+        };
+        let mut conn = Connection::connect(cfg(&url), tokio_postgres::NoTls)
+            .await
+            .unwrap();
+        let app = toasty_core::schema::app::Schema::from_macro([]).unwrap();
+        let schema = Arc::new(
+            toasty_core::schema::Builder::new()
+                .build(app, &Capability::POSTGRESQL)
+                .unwrap(),
+        );
+        let start = Transaction::Start {
+            isolation: Some(IsolationLevel::Serializable),
+            read_only: false,
+            mode: TransactionMode::Default,
+        };
+
+        for dsql in [false, true] {
+            conn.dsql = dsql.then(DsqlSchemaConfig::default);
+            conn.exec(&schema, start.clone().into()).await.unwrap();
+            let level: String = conn
+                .client
+                .query_one("SHOW transaction_isolation", &[])
+                .await
+                .unwrap()
+                .get(0);
+            assert_eq!(level == "serializable", !dsql, "dsql = {dsql}: {level}");
+            conn.exec(&schema, Transaction::Rollback.into())
+                .await
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn dsql_transaction_start_drops_isolation_level() {
+        use IsolationLevel::*;
+
+        for level in [ReadUncommitted, ReadCommitted, RepeatableRead, Serializable] {
+            for read_only in [false, true] {
+                let t = Transaction::Start {
+                    isolation: Some(level),
+                    read_only,
+                    mode: TransactionMode::Default,
+                };
+                let start = dsql_transaction_start(&t);
+                assert!(
+                    matches!(
+                        start,
+                        Some(Transaction::Start {
+                            isolation: None,
+                            read_only: r,
+                            mode: TransactionMode::Default,
+                        }) if r == read_only
+                    ),
+                    "{level:?}, read_only = {read_only}: {start:?}"
+                );
+            }
+        }
+
+        assert!(dsql_transaction_start(&Transaction::start()).is_none());
+        assert!(dsql_transaction_start(&Transaction::Commit).is_none());
     }
 
     #[test]
