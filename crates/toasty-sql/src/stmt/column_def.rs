@@ -1,4 +1,4 @@
-use super::CheckConstraint;
+use super::{CheckConstraint, DdlOptions};
 
 use toasty_core::{
     driver::{self, Capability},
@@ -21,6 +21,9 @@ pub struct ColumnDef {
     pub check: Option<CheckConstraint>,
     /// Comment to include when a dialect restates the full column definition.
     pub comment: Option<String>,
+    /// `CACHE` value rendered on a PostgreSQL identity column, from
+    /// [`DdlOptions::identity_cache`].
+    pub identity_cache: Option<u32>,
 }
 
 impl ColumnDef {
@@ -28,6 +31,7 @@ impl ColumnDef {
         column: &Column,
         _storage_types: &driver::StorageTypes,
         capability: &Capability,
+        options: &DdlOptions,
     ) -> Self {
         // For SQLite enum columns: store as TEXT with a CHECK constraint instead
         // of db::Type::Enum. The CHECK constraint restricts values to the
@@ -53,6 +57,7 @@ impl ColumnDef {
                     )),
                 }),
                 comment: None,
+                identity_cache: options.identity_cache,
             };
         }
 
@@ -63,6 +68,7 @@ impl ColumnDef {
             auto_increment: column.auto_increment,
             check: None,
             comment: None,
+            identity_cache: options.identity_cache,
         }
     }
 }
