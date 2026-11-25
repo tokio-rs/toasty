@@ -78,13 +78,15 @@ impl Engine {
     /// The statement passes through the full compilation pipeline
     /// (lowering -> planning -> execution) before being sent to the database
     /// driver via the provided connection. Sets `discard_connection` when
-    /// the connection must not be reused (see `Exec::discard_connection`).
+    /// the connection must not be reused (see `Exec::discard_connection`);
+    /// `tx_failed` is set as described in [`exec_plan`](Self::exec_plan).
     pub(crate) async fn exec(
         &self,
         connection: &mut dyn Connection,
         mut stmt: Statement,
         in_transaction: bool,
         discard_connection: &mut bool,
+        tx_failed: &mut bool,
     ) -> Result<toasty_core::driver::ExecResponse> {
         self.normalize_stmt(&mut stmt)?;
         self.verify(&stmt)?;
@@ -103,8 +105,14 @@ impl Engine {
 
         // The plan is called once (single entry record stream) with no arguments
         // (empty record).
-        self.exec_plan(connection, plan, in_transaction, discard_connection)
-            .await
+        self.exec_plan(
+            connection,
+            plan,
+            in_transaction,
+            discard_connection,
+            tx_failed,
+        )
+        .await
     }
 
     /// Executes user-authored SQL through the driver SQL path.

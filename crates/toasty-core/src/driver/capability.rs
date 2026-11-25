@@ -307,6 +307,13 @@ pub struct Capability {
 
     /// Whether the backend supports `SAVEPOINT` inside a transaction.
     ///
+    /// When `false`, nested transactions are rejected with
+    /// [`Error::unsupported_feature`](crate::Error::unsupported_feature) and a
+    /// multi-statement plan inside a user transaction runs its steps directly
+    /// in that transaction instead of under a savepoint. If such a plan
+    /// fails, the transaction can no longer commit: `commit()` returns an
+    /// error and the transaction is rolled back.
+    ///
     /// - SQLite / Turso / PostgreSQL / MySQL / MariaDB: `true`.
     /// - Aurora DSQL / DynamoDB: `false`.
     pub savepoints: bool,

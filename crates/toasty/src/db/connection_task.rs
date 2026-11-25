@@ -10,8 +10,8 @@
 
 use std::sync::Arc;
 
-use toasty_core::driver::operation::RawSql;
-use toasty_core::driver::{Connection, Rows};
+use toasty_core::driver::operation::{Operation, RawSql, Transaction};
+use toasty_core::driver::{Connection, ExecResponse, Rows};
 #[cfg(feature = "migration")]
 use toasty_core::schema::db::{AppliedMigration, Migration};
 use toasty_core::stmt::Value;
@@ -107,6 +107,7 @@ impl ConnectionHandle {
             in_rx,
             sweep_waker,
             discard_connection: false,
+            tx_failed: false,
         };
         let join_handle = tokio::spawn(task.run());
         Self { in_tx, join_handle }
@@ -140,6 +141,9 @@ struct ConnectionTask {
     /// Set by the engine when the connection may still be inside a
     /// transaction it could not end.
     discard_connection: bool,
+    /// Set when an operation that would have used a savepoint failed in the
+    /// open transaction (see [`Engine::exec_plan`]); its commit must fail.
+    tx_failed: bool,
 }
 
 impl ConnectionTask {
@@ -173,11 +177,7 @@ impl ConnectionTask {
                 span,
                 tx,
             } => {
-                let result = self
-                    .connection
-                    .exec(&self.engine.schema, *operation)
-                    .instrument(span)
-                    .await;
+                let result = self.exec_operation(*operation).instrument(span).await;
                 self.respond(tx, result)
             }
             ConnectionOperation::ExecRawSql { raw, span, tx } => {
@@ -236,6 +236,7 @@ impl ConnectionTask {
                 stmt,
                 in_transaction,
                 &mut self.discard_connection,
+                &mut self.tx_failed,
             )
             .await?;
         response.values.buffer().await?;
@@ -253,6 +254,26 @@ impl ConnectionTask {
         }
 
         Ok(response)
+    }
+
+    async fn exec_operation(&mut self, operation: Operation) -> crate::Result<ExecResponse> {
+        if let Operation::Transaction(t) = &operation {
+            match t {
+                // The caller's `Transaction` rolls back when its commit fails.
+                Transaction::Commit if self.tx_failed => {
+                    return Err(crate::Error::driver_operation_failed(
+                        std::io::Error::other(
+                            "transaction was aborted by an earlier error and has been rolled back",
+                        ),
+                    ));
+                }
+                Transaction::Start { .. } | Transaction::Commit | Transaction::Rollback => {
+                    self.tx_failed = false;
+                }
+                _ => {}
+            }
+        }
+        self.connection.exec(&self.engine.schema, operation).await
     }
 
     /// Send `result` to the caller, but if the connection reported
