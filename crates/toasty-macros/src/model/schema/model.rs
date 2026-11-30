@@ -956,5 +956,5 @@ fn collect_field_indices(fields: &[Field], indices: &mut Vec<Index>) {
 /// `(User, "ListFields") -> UserListFields` — carrying the base ident's span so
 /// diagnostics point back at the model declaration.
 fn suffixed_ident(base: &syn::Ident, suffix: &str) -> syn::Ident {
-    syn::Ident::new(&format!("{base}{suffix}"), base.span())
+    quote::format_ident!("{}{}", base, suffix)
 }

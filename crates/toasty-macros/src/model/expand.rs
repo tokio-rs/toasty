@@ -388,6 +388,80 @@ pub(super) fn embedded_enum(model: &Model) -> TokenStream {
     })
 }
 
+pub(super) fn enum_into_value(model: &Model) -> TokenStream {
+    use super::schema::{EnumStorageStrategy, VariantValue};
+
+    let model_ident = &model.ident;
+    let embedded_enum = model.kind.as_embedded_enum_unwrap();
+    let int_spec = match &embedded_enum.storage_strategy {
+        Some(EnumStorageStrategy::Integer(col_ty)) => col_ty.integer_spec(),
+        _ => None,
+    };
+
+    let arms = embedded_enum.variants.iter().map(|variant| {
+        let ident = &variant.ident;
+        let value = match (&variant.attrs.discriminant, int_spec) {
+            (VariantValue::String(s), _) => {
+                quote! { _toasty::stmt::Value::String(::core::convert::From::from(#s)) }
+            }
+            (VariantValue::Integer(n), Some((true, 1))) => {
+                let v = *n as i8;
+                quote! { _toasty::stmt::Value::I8(#v) }
+            }
+            (VariantValue::Integer(n), Some((true, 2))) => {
+                let v = *n as i16;
+                quote! { _toasty::stmt::Value::I16(#v) }
+            }
+            (VariantValue::Integer(n), Some((true, 3..=4))) => {
+                let v = *n as i32;
+                quote! { _toasty::stmt::Value::I32(#v) }
+            }
+            (VariantValue::Integer(n), Some((false, 1))) => {
+                let v = *n as u8;
+                quote! { _toasty::stmt::Value::U8(#v) }
+            }
+            (VariantValue::Integer(n), Some((false, 2))) => {
+                let v = *n as u16;
+                quote! { _toasty::stmt::Value::U16(#v) }
+            }
+            (VariantValue::Integer(n), Some((false, 3..=4))) => {
+                let v = *n as u32;
+                quote! { _toasty::stmt::Value::U32(#v) }
+            }
+            (VariantValue::Integer(n), Some((false, _))) => {
+                let v = *n as u64;
+                quote! { _toasty::stmt::Value::U64(#v) }
+            }
+            (VariantValue::Integer(n), _) => {
+                quote! { _toasty::stmt::Value::I64(#n) }
+            }
+        };
+        quote! { #model_ident::#ident => #value, }
+    });
+
+    quote! {
+        const _: () = {
+            use toasty as _toasty;
+
+            impl ::core::convert::From<&#model_ident> for _toasty::stmt::Value {
+                #[inline]
+                fn from(value: &#model_ident) -> Self {
+                    match *value {
+                        #( #arms )*
+                    }
+                }
+            }
+
+            impl ::core::convert::From<#model_ident> for _toasty::stmt::Value {
+                #[inline]
+                fn from(value: #model_ident) -> Self {
+                    <Self as ::core::convert::From<&#model_ident>>::from(&value)
+                }
+            }
+        };
+    }
+}
+
 // === Shared token-generation helpers ===
 
 impl Expand<'_> {
