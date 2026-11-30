@@ -4,7 +4,7 @@
 //! moved out of simplify and into the lowering walk.
 
 use crate as toasty;
-use crate::engine::lower::lift_in_subquery::lift_in_subquery;
+use crate::engine::lower::lift_in_subquery::{lift_in_subquery, try_lift_relation_path_predicate};
 use crate::schema::Model;
 use toasty_core::{
     driver::Capability,
@@ -22,6 +22,8 @@ use toasty_core::{
 struct User {
     #[key]
     id: i64,
+
+    name: String,
 
     #[has_many]
     posts: toasty::Deferred<Vec<Post>>,
@@ -46,6 +48,7 @@ struct UserPostSchema {
     schema: toasty_core::Schema,
     user_model: ModelId,
     user_id: FieldId,
+    user_name: FieldId,
     user_posts: FieldId,
     post_model: ModelId,
     post_id: FieldId,
@@ -77,6 +80,7 @@ impl UserPostSchema {
 
         Self {
             user_id: field(user_model, "id"),
+            user_name: field(user_model, "name"),
             user_posts: field(user_model, "posts"),
             post_id: field(post_model, "id"),
             post_user: field(post_model, "user"),
@@ -237,4 +241,116 @@ fn project_with_non_relation_base_returns_none() {
     );
 
     assert!(lift_in_subquery(&scoped_cx, &expr, &query).is_none());
+}
+
+/// `Post.user.name > "M"` cannot move onto `Post.user_id`. The comparison
+/// stays in the subquery: `user_id IN (SELECT id FROM user WHERE name > "M")`.
+#[test]
+fn belongs_to_ordering_on_non_key_stays_in_subquery() {
+    let s = UserPostSchema::new();
+    let cx = ExprContext::new(&s.schema);
+    let post_source: stmt::Source = s.post_model.into();
+    let scoped_cx = cx.scope(&post_source);
+
+    let expr = Expr::gt(
+        Expr::project(
+            Expr::ref_self_field(s.post_user),
+            Projection::single(s.user_name.index),
+        ),
+        "M",
+    );
+
+    let lifted = try_lift_relation_path_predicate(&scoped_cx, &expr).expect("lift to succeed");
+    assert_ordering_kept_in_subquery(
+        &s,
+        &lifted,
+        s.user_name.index,
+        stmt::BinaryOp::Gt,
+        Value::String("M".to_string()),
+    );
+}
+
+/// `Post.user.id > 5` is an ordering comparison on the key itself. It is not
+/// rewritten as `Post.user_id > 5`: the predicate stays on the subquery so a
+/// `LIMIT` or a second comparison against the same key is preserved.
+#[test]
+fn belongs_to_ordering_on_key_stays_in_subquery() {
+    let s = UserPostSchema::new();
+    let cx = ExprContext::new(&s.schema);
+    let post_source: stmt::Source = s.post_model.into();
+    let scoped_cx = cx.scope(&post_source);
+
+    let expr = Expr::gt(
+        Expr::project(
+            Expr::ref_self_field(s.post_user),
+            Projection::single(s.user_id.index),
+        ),
+        5i64,
+    );
+
+    let lifted = try_lift_relation_path_predicate(&scoped_cx, &expr).expect("lift to succeed");
+    assert_ordering_kept_in_subquery(
+        &s,
+        &lifted,
+        s.user_id.index,
+        stmt::BinaryOp::Gt,
+        Value::I64(5),
+    );
+}
+
+/// The lifted form is `post.user_id IN (SELECT user.id FROM user WHERE <field> <op> <value>)`.
+fn assert_ordering_kept_in_subquery(
+    s: &UserPostSchema,
+    lifted: &Expr,
+    filter_field: usize,
+    op: stmt::BinaryOp,
+    value: Value,
+) {
+    let Expr::InSubquery(ExprInSubquery {
+        expr: lhs,
+        query,
+        negated,
+        relation_key,
+    }) = lifted
+    else {
+        panic!("expected InSubquery, got {lifted:?}");
+    };
+
+    assert!(!negated);
+    assert!(*relation_key);
+    assert!(matches!(
+        &**lhs,
+        Expr::Reference(stmt::ExprReference::Field { nesting: 0, index })
+            if *index == s.post_user_id.index
+    ));
+
+    let select = query.body.as_select_unwrap();
+    assert_eq!(select.source.model_id_unwrap(), s.user_model);
+    assert!(query.limit.is_none());
+
+    let Returning::Project(returning) = &select.returning else {
+        panic!("expected Returning::Project, got {:?}", select.returning);
+    };
+    assert!(matches!(
+        returning,
+        Expr::Reference(stmt::ExprReference::Field { index, .. }) if *index == s.user_id.index
+    ));
+
+    let Some(Expr::BinaryOp(ExprBinaryOp {
+        op: filter_op,
+        lhs: filter_lhs,
+        rhs: filter_rhs,
+    })) = &select.filter.expr
+    else {
+        panic!(
+            "expected the ordering predicate to remain, got {:?}",
+            select.filter.expr
+        );
+    };
+    assert_eq!(*filter_op, op);
+    assert!(matches!(
+        &**filter_lhs,
+        Expr::Reference(stmt::ExprReference::Field { index, .. }) if *index == filter_field
+    ));
+    assert_eq!(**filter_rhs, Expr::Value(value));
 }

@@ -685,9 +685,15 @@ fn lift_fk_in_subquery(
 }
 
 /// BelongsTo branch: try to lift the subquery's filter into direct FK
-/// comparisons.  When the filter references only FK-mapped fields, return
-/// the AND of per-FK equalities.  Otherwise, fall back to an IN subquery
-/// on the foreign-key column(s) — a tuple-form IN for composite FKs.
+/// comparisons. When every foreign-key column is constrained with `=` or
+/// `!=`, return the AND of those comparisons. Otherwise, fall back to an IN
+/// subquery on the foreign-key column(s) — a tuple-form IN for composite
+/// FKs.
+///
+/// Ordering comparisons stay in that subquery. `author.name > "M"` has no
+/// equivalent comparison on `author_id`. `author.id > 5` is left in place
+/// too, so a `LIMIT` or a second comparison against the same key is kept
+/// with the predicate.
 ///
 /// Returns `None` when the subquery does not target the BelongsTo's
 /// target model.
@@ -795,26 +801,26 @@ impl Visit for LiftBelongsTo<'_> {
 
     fn visit_expr_binary_op(&mut self, i: &stmt::ExprBinaryOp) {
         match (&*i.lhs, &*i.rhs) {
+            // `lift_fk_constraint` rewrites `related.key = value` (and `!=`)
+            // as the same comparison on the foreign key, and rejects a field
+            // that is not that key.
             (stmt::Expr::Reference(expr_reference), other)
-            | (other, stmt::Expr::Reference(expr_reference)) => {
-                assert!(i.op.is_eq() || i.op.is_ne());
+            | (other, stmt::Expr::Reference(expr_reference))
+                if i.op.is_eq() || i.op.is_ne() =>
+            {
+                let field = self
+                    .cx
+                    .resolve_expr_reference(expr_reference)
+                    .as_field_unwrap();
 
-                if i.op.is_eq() || i.op.is_ne() {
-                    let field = self
-                        .cx
-                        .resolve_expr_reference(expr_reference)
-                        .as_field_unwrap();
-
-                    self.lift_fk_constraint(field.id, i.op, other);
-                } else {
-                    self.fail = true;
-                }
+                self.lift_fk_constraint(field.id, i.op, other);
             }
-            // Constraints we can't lift to a direct FK comparison (e.g. a
-            // projection through an embedded field).  Bail to the IN-subquery
-            // form so the filter is preserved verbatim; without this, the
-            // empty `operands` list silently produced an empty AND (= true)
-            // and the subquery returned every row.
+            // Ordering comparisons (`author.name > "M"`) and constraints that
+            // are not a bare field reference (a projection through an embedded
+            // field). Bail to the IN-subquery form so the filter is preserved
+            // verbatim; without this, the empty `operands` list silently
+            // produced an empty AND (= true) and the subquery returned every
+            // row.
             _ => {
                 self.fail = true;
             }

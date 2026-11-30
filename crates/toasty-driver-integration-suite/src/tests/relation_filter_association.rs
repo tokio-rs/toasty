@@ -86,6 +86,107 @@ pub async fn filter_by_belongs_to_field(test: &mut Test) -> Result<()> {
     Ok(())
 }
 
+/// Ordering comparisons through a `belongs_to` path.
+///
+/// `Post.author.name > "m"` lowers to a predicate on `Author`, then
+/// `lift_belongs_to_in_subquery` tries to rewrite that predicate as a
+/// comparison on `Post.author_id`. Only `=` and `!=` against the foreign key
+/// can move onto the parent row. An ordering comparison on any other column
+/// stays inside `author_id IN (SELECT id FROM author WHERE name > ...)`.
+/// Dropping the predicate matches every post.
+#[driver_test(requires(sql))]
+pub async fn filter_by_belongs_to_ordering(t: &mut Test) -> Result<()> {
+    #[derive(Debug, toasty::Model)]
+    struct Author {
+        #[key]
+        #[auto]
+        id: uuid::Uuid,
+
+        name: String,
+    }
+
+    #[derive(Debug, toasty::Model)]
+    struct Post {
+        #[key]
+        #[auto]
+        id: uuid::Uuid,
+
+        title: String,
+
+        #[index]
+        author_id: uuid::Uuid,
+
+        #[belongs_to]
+        author: toasty::Deferred<Author>,
+    }
+
+    let mut db = t.setup_db(models!(Author, Post)).await;
+
+    let ann = toasty::create!(Author { name: "ann" })
+        .exec(&mut db)
+        .await?;
+    let mia = toasty::create!(Author { name: "mia" })
+        .exec(&mut db)
+        .await?;
+    let zoe = toasty::create!(Author { name: "zoe" })
+        .exec(&mut db)
+        .await?;
+
+    toasty::create!(Post::[
+        { title: "ann-1", author: &ann },
+        { title: "mia-1", author: &mia },
+        { title: "mia-2", author: &mia },
+        { title: "zoe-1", author: &zoe },
+    ])
+    .exec(&mut db)
+    .await?;
+
+    let titles = |posts: Vec<Post>| {
+        let mut titles: Vec<_> = posts.into_iter().map(|post| post.title).collect::<Vec<_>>();
+        titles.sort_unstable();
+        titles
+    };
+
+    let posts = Post::filter(Post::fields().author().name().gt("m"))
+        .exec(&mut db)
+        .await?;
+    assert_eq!(titles(posts), ["mia-1", "mia-2", "zoe-1"]);
+
+    let posts = Post::filter(Post::fields().author().name().gt("mia"))
+        .exec(&mut db)
+        .await?;
+    assert_eq!(titles(posts), ["zoe-1"]);
+
+    let posts = Post::filter(Post::fields().author().name().ge("mia"))
+        .exec(&mut db)
+        .await?;
+    assert_eq!(titles(posts), ["mia-1", "mia-2", "zoe-1"]);
+
+    let posts = Post::filter(Post::fields().author().name().lt("mia"))
+        .exec(&mut db)
+        .await?;
+    assert_eq!(titles(posts), ["ann-1"]);
+
+    let posts = Post::filter(Post::fields().author().name().le("mia"))
+        .exec(&mut db)
+        .await?;
+    assert_eq!(titles(posts), ["ann-1", "mia-1", "mia-2"]);
+
+    // A bound past every name matches nothing. An empty lifted filter would
+    // return every post.
+    let posts = Post::filter(Post::fields().author().name().gt("zoe"))
+        .exec(&mut db)
+        .await?;
+    assert!(posts.is_empty());
+
+    let posts = Post::filter(Post::fields().author().name().eq("mia"))
+        .exec(&mut db)
+        .await?;
+    assert_eq!(titles(posts), ["mia-1", "mia-2"]);
+
+    Ok(())
+}
+
 /// Filters through a relation field with `.like()`, e.g. finding profiles
 /// whose user's name starts with "al". `LIKE` lowers to `Expr::Like`, not
 /// `Expr::BinaryOp`, so the rewrite that turns a relation-path comparison into
