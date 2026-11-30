@@ -560,6 +560,8 @@ pub async fn bind_embedded_unit_enums(t: &mut Test) -> Result<()> {
         compact: Compact,
     }
 
+    assert!(matches!(Value::from(Compact::B), Value::U8(2)));
+
     let mut db = t.setup_db(models!(Task)).await;
     let table = table_name(&db, "tasks");
     let status_type = column_storage_ty(&db, "tasks", "status");
