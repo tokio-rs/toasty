@@ -452,32 +452,23 @@ impl<'a> MigrationStatement<'a> {
                         continue;
                     }
 
-                    let changes = AlterColumnChanges::from_diff(previous, col_next);
-                    let has_structural_change = !changes.is_empty();
-                    if has_structural_change {
-                        let changes = if capability.schema_mutations.alter_column_properties_atomic
-                        {
-                            vec![changes]
-                        } else {
-                            changes.split()
-                        };
-
-                        for changes in changes {
-                            result.push(Self::new(
-                                Statement::alter_column(previous, col_next, changes, capability),
-                                schema.clone(),
-                            ));
-                        }
+                    let mut changes = AlterColumnChanges::from_diff(previous, col_next);
+                    if !capability.schema_comments.column {
+                        changes.new_comment = None;
+                    }
+                    if changes.is_empty() {
+                        continue;
                     }
 
-                    if capability.schema_comments.column
-                        && previous.comment != col_next.comment
-                        && !(capability.schema_mutations.alter_column_properties_atomic
-                            && has_structural_change)
-                    {
-                        let table_name = schema.table(table).name.as_str();
+                    let changes = if capability.schema_mutations.alter_column_properties_atomic {
+                        vec![changes]
+                    } else {
+                        changes.split()
+                    };
+
+                    for changes in changes {
                         result.push(Self::new(
-                            Statement::set_column_comment(table_name, col_next, capability),
+                            Statement::alter_column(previous, changes, capability),
                             schema.clone(),
                         ));
                     }

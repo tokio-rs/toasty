@@ -198,6 +198,55 @@ fn ask_next_rename(
 ///
 /// Returns the index into `added` of the chosen rename, or `None` when the
 /// user confirmed the drop.
+/// Replaces `next`'s comments with the ones `previous` recorded.
+///
+/// Used when `schema_comments` is disabled: migrations then leave comments
+/// alone, so declaration changes must not show up in the diff. Comments follow
+/// tables and columns across renames via `rename_hints`, and anything absent
+/// from `previous` gets no comment.
+fn carry_comments(previous: &Schema, next: &mut Schema, rename_hints: &diff::RenameHints) {
+    for table in &mut next.tables {
+        table.comment = None;
+        for column in &mut table.columns {
+            column.comment = None;
+        }
+    }
+
+    for previous_table in &previous.tables {
+        let next_table_index = rename_hints
+            .get_table(previous_table.id)
+            .map(|id| id.0)
+            .or_else(|| {
+                next.tables
+                    .iter()
+                    .position(|table| table.name == previous_table.name)
+            });
+        let Some(next_table_index) = next_table_index else {
+            continue;
+        };
+        let next_table = &mut next.tables[next_table_index];
+        next_table.comment.clone_from(&previous_table.comment);
+
+        for previous_column in &previous_table.columns {
+            let next_column_index = rename_hints
+                .get_column(previous_column.id)
+                .filter(|id| id.table == next_table.id)
+                .map(|id| id.index)
+                .or_else(|| {
+                    next_table
+                        .columns
+                        .iter()
+                        .position(|column| column.name == previous_column.name)
+                });
+            if let Some(next_column_index) = next_column_index {
+                next_table.columns[next_column_index]
+                    .comment
+                    .clone_from(&previous_column.comment);
+            }
+        }
+    }
+}
+
 fn ask_rename(prompt: String, dropped: &str, added: &[&str]) -> Result<Option<usize>> {
     let mut options = vec![format!("  Drop \"{dropped}\" ✖")];
     options.extend(
@@ -225,7 +274,7 @@ impl GenerateCommand {
         println!();
 
         let flavor = project.flavor(self.flavor)?;
-        let schema = extract::extract_schema(project, flavor, self.bin.as_deref())?;
+        let mut schema = extract::extract_schema(project, flavor, self.bin.as_deref())?;
 
         crate::Config::create_if_missing(&project.package_root)?;
 
@@ -247,13 +296,14 @@ impl GenerateCommand {
             .unwrap_or_else(Schema::default);
 
         let rename_hints = collect_rename_hints(&previous_schema, &schema)?;
-        let Some(generated) = migration::generate_with_options(
+        if !project.config.migration.schema_comments {
+            carry_comments(&previous_schema, &mut schema, &rename_hints);
+        }
+        let Some(generated) = migration::generate(
             flavor.capability(),
             &previous_schema,
             &schema,
             &rename_hints,
-            migration::GenerateOptions::new()
-                .schema_comments(project.config.migration.schema_comments),
         ) else {
             println!(
                 "  {}",
@@ -328,5 +378,82 @@ impl GenerateCommand {
         println!();
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use toasty::schema::db::{Column, PrimaryKey, Table, Type};
+    use toasty_core::stmt;
+
+    fn column(index: usize, name: &str, comment: Option<&str>) -> Column {
+        Column {
+            id: ColumnId {
+                table: TableId(0),
+                index,
+            },
+            name: name.to_string(),
+            comment: comment.map(str::to_string),
+            ty: stmt::Type::String,
+            storage_ty: Type::Text,
+            nullable: false,
+            primary_key: index == 0,
+            auto_increment: false,
+            versionable: false,
+        }
+    }
+
+    fn schema(table_comment: Option<&str>, column_comment: Option<&str>) -> Schema {
+        Schema {
+            tables: vec![Table {
+                id: TableId(0),
+                name: "users".to_string(),
+                comment: table_comment.map(str::to_string),
+                primary_key: PrimaryKey {
+                    columns: vec![ColumnId {
+                        table: TableId(0),
+                        index: 0,
+                    }],
+                    index: IndexId {
+                        table: TableId(0),
+                        index: 0,
+                    },
+                },
+                columns: vec![column(0, "id", None), column(1, "email", column_comment)],
+                indices: vec![],
+            }],
+        }
+    }
+
+    fn comments(schema: &Schema) -> (Option<&str>, Option<&str>) {
+        let table = &schema.tables[0];
+        (
+            table.comment.as_deref(),
+            table.columns[1].comment.as_deref(),
+        )
+    }
+
+    #[test]
+    fn carry_comments_keeps_previous_comments() {
+        let previous = schema(Some("Managed table"), Some("Managed column"));
+        let mut next = schema(Some("Declared table"), Some("Declared column"));
+
+        carry_comments(&previous, &mut next, &diff::RenameHints::new());
+
+        assert_eq!(
+            comments(&next),
+            (Some("Managed table"), Some("Managed column"))
+        );
+    }
+
+    #[test]
+    fn carry_comments_drops_comments_previous_lacks() {
+        let previous = schema(None, None);
+        let mut next = schema(Some("Declared table"), Some("Declared column"));
+
+        carry_comments(&previous, &mut next, &diff::RenameHints::new());
+
+        assert_eq!(comments(&next), (None, None));
     }
 }

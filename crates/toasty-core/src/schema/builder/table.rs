@@ -157,9 +157,7 @@ impl BuildSchema<'_> {
 
         if !self.table_lookup.contains_key(&table_name) {
             let id = self.register_table(&table_name);
-            let mut table = Table::new(id, table_name.clone());
-            table.comment = model.comment.clone();
-            self.tables.push(table);
+            self.tables.push(Table::new(id, table_name.clone()));
         }
 
         *self.table_lookup.get(&table_name).unwrap()
@@ -214,6 +212,7 @@ impl BuildSchema<'_> {
 
 impl BuildTableFromModels<'_> {
     fn build(&mut self, model: &Model) -> Result<()> {
+        self.table.comment = model.as_root_unwrap().comment.clone();
         self.map_model_fields(model)?;
         self.update_index_names();
         Ok(())

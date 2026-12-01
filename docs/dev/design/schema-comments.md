@@ -234,14 +234,16 @@ The database schema exposed to drivers includes an optional comment on each
 table and column. These fields use serde defaults and omit absent values, so
 existing snapshots remain readable without a snapshot format-version change.
 Migration generation builds the effective next schema described above before
-computing the diff and before asking the driver to serialize any DDL.
+computing the diff and serializing any DDL.
 
 A driver that supports comments must handle all four cases: a comment on a
 new object, adding a comment to an existing object, replacing its text, and
-removing it. PostgreSQL removes comments with `IS NULL`. MySQL represents
-removal with an empty native comment and must restate a column definition when
-its dialect requires `MODIFY COLUMN`. That full definition includes the
-effective comment even when an unrelated property triggered the alteration.
+removing it. PostgreSQL removes comments with `IS NULL`. MySQL removes a
+table comment with an empty native comment. MySQL alters a column by restating
+its full definition with `CHANGE COLUMN`, so a comment change shares that
+statement with any other property change, and removing a column comment omits
+the `COMMENT` clause. That full definition includes the current comment even
+when an unrelated property triggered the alteration.
 The driver must also preserve the column's type, nullability, default, and
 auto-increment properties.
 

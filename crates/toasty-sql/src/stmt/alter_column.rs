@@ -34,6 +34,9 @@ pub struct AlterColumnChanges {
 
     /// New auto increment behavior.
     pub new_auto_increment: Option<bool>,
+
+    /// New column comment. `Some(None)` removes the comment.
+    pub new_comment: Option<Option<String>>,
 }
 
 impl AlterColumnChanges {
@@ -48,26 +51,29 @@ impl AlterColumnChanges {
             new_not_null: (previous.nullable != next.nullable).then_some(!next.nullable),
             new_auto_increment: (previous.auto_increment != next.auto_increment)
                 .then_some(next.auto_increment),
+            new_comment: (previous.comment != next.comment).then(|| next.comment.clone()),
         }
     }
 
     /// Splits up this set of changes into a [`Vec`] of individual changes.
     ///
     /// The rename change is emitted last so that any preceding statements
-    /// (type, nullability, auto-increment) still find the column under its
-    /// pre-rename name.
+    /// (type, nullability, auto-increment, comment) still find the column
+    /// under its pre-rename name.
     pub fn split(self) -> Vec<Self> {
         let Self {
             new_name,
             new_ty,
             new_not_null,
             new_auto_increment,
+            new_comment,
         } = self;
         let default = AlterColumnChanges {
             new_name: None,
             new_ty: None,
             new_not_null: None,
             new_auto_increment: None,
+            new_comment: None,
         };
         let mut result = vec![];
         if new_ty.is_some() {
@@ -85,6 +91,12 @@ impl AlterColumnChanges {
         if new_auto_increment.is_some() {
             result.push(Self {
                 new_auto_increment,
+                ..default.clone()
+            });
+        }
+        if new_comment.is_some() {
+            result.push(Self {
+                new_comment,
                 ..default.clone()
             });
         }
@@ -108,22 +120,25 @@ impl AlterColumnChanges {
             && self.new_ty.is_none()
             && self.new_not_null.is_none()
             && self.new_auto_increment.is_none()
+            && self.new_comment.is_none()
     }
 }
 
 impl Statement {
     /// Alters a column.
+    ///
+    /// `column` is the column's current definition, including its current
+    /// comment, so that dialects which restate the whole column (MySQL's
+    /// `CHANGE COLUMN`) keep any property `changes` leaves untouched.
     pub fn alter_column(
-        previous: &Column,
-        next: &Column,
+        column: &Column,
         changes: AlterColumnChanges,
         capability: &Capability,
     ) -> Self {
-        let mut column_def =
-            ColumnDef::from_schema(previous, &capability.storage_types, capability);
-        column_def.comment = next.comment.clone();
+        let mut column_def = ColumnDef::from_schema(column, &capability.storage_types, capability);
+        column_def.comment = column.comment.clone();
         AlterColumn {
-            id: previous.id,
+            id: column.id,
             column_def,
             changes,
         }

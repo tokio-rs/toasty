@@ -160,7 +160,7 @@ fn comment_changes_mysql() {
     assert_eq!(
         migration_sql(&from, &to, &Capability::MYSQL),
         vec![
-            "ALTER TABLE `users` MODIFY COLUMN `email` TEXT NOT NULL COMMENT '';",
+            "ALTER TABLE `users` CHANGE COLUMN `email` `email` TEXT NOT NULL;",
             "ALTER TABLE `users` COMMENT = 'New table';",
         ]
     );
