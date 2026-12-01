@@ -1217,7 +1217,7 @@ pub async fn has_many_when_fk_is_composite_with_snippets(test: &mut Test) -> Res
         .exec(&mut db)
         .await?;
 
-    let todo = Todo::get_by_user_id(&mut db, user1.id).await?;
+    let todo = Todo::filter_by_user_id(user1.id).get(&mut db).await?;
     assert!(todo.title == "Title 2");
 
     Todo::update_by_user_id_and_id(user2.id, todo2.id)
@@ -1230,7 +1230,7 @@ pub async fn has_many_when_fk_is_composite_with_snippets(test: &mut Test) -> Res
 
     // Delete the Todos with the snippets
     Todo::delete_by_user_id(&mut db, user1.id).await?;
-    assert_err!(Todo::get_by_user_id(&mut db, user1.id).await);
+    assert_err!(Todo::filter_by_user_id(user1.id).get(&mut db).await);
 
     Todo::delete_by_user_id_and_id(&mut db, user2.id, todo2.id).await?;
     assert_err!(Todo::get_by_user_id_and_id(&mut db, user2.id, todo2.id).await);
