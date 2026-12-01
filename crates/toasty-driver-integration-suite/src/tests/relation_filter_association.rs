@@ -141,48 +141,42 @@ pub async fn filter_by_belongs_to_ordering(t: &mut Test) -> Result<()> {
     .exec(&mut db)
     .await?;
 
-    let titles = |posts: Vec<Post>| {
-        let mut titles: Vec<_> = posts.into_iter().map(|post| post.title).collect::<Vec<_>>();
-        titles.sort_unstable();
-        titles
-    };
-
     let posts = Post::filter(Post::fields().author().name().gt("m"))
         .exec(&mut db)
         .await?;
-    assert_eq!(titles(posts), ["mia-1", "mia-2", "zoe-1"]);
+    assert_struct!(posts, #({ title: "mia-1" }, { title: "mia-2" }, { title: "zoe-1" }));
 
     let posts = Post::filter(Post::fields().author().name().gt("mia"))
         .exec(&mut db)
         .await?;
-    assert_eq!(titles(posts), ["zoe-1"]);
+    assert_struct!(posts, #({ title: "zoe-1" }));
 
     let posts = Post::filter(Post::fields().author().name().ge("mia"))
         .exec(&mut db)
         .await?;
-    assert_eq!(titles(posts), ["mia-1", "mia-2", "zoe-1"]);
+    assert_struct!(posts, #({ title: "mia-1" }, { title: "mia-2" }, { title: "zoe-1" }));
 
     let posts = Post::filter(Post::fields().author().name().lt("mia"))
         .exec(&mut db)
         .await?;
-    assert_eq!(titles(posts), ["ann-1"]);
+    assert_struct!(posts, #({ title: "ann-1" }));
 
     let posts = Post::filter(Post::fields().author().name().le("mia"))
         .exec(&mut db)
         .await?;
-    assert_eq!(titles(posts), ["ann-1", "mia-1", "mia-2"]);
+    assert_struct!(posts, #({ title: "ann-1" }, { title: "mia-1" }, { title: "mia-2" }));
 
     // A bound past every name matches nothing. An empty lifted filter would
     // return every post.
     let posts = Post::filter(Post::fields().author().name().gt("zoe"))
         .exec(&mut db)
         .await?;
-    assert!(posts.is_empty());
+    assert_struct!(posts, []);
 
     let posts = Post::filter(Post::fields().author().name().eq("mia"))
         .exec(&mut db)
         .await?;
-    assert_eq!(titles(posts), ["mia-1", "mia-2"]);
+    assert_struct!(posts, #({ title: "mia-1" }, { title: "mia-2" }));
 
     Ok(())
 }
