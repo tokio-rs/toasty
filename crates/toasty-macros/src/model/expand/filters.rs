@@ -14,6 +14,15 @@ pub(super) struct Filter {
     /// When true, only include the filter on relation structs
     only_relation: bool,
 
+    /// When true, `fields` cover a unique index, so the filter matches at
+    /// most one record and a `get_by_*` method is generated on the model.
+    unique: bool,
+
+    /// When true, `fields` together with fields a relation scope supplies
+    /// cover a unique index, so a `get_by_*` method is generated on relation
+    /// structs.
+    relation_unique: bool,
+
     /// Get method identifier
     get_method_ident: syn::Ident,
 
@@ -38,7 +47,7 @@ impl Expand<'_> {
             .iter()
             .filter(|f| !f.only_relation)
             .map(|filter| {
-                let get_method = self.expand_model_get_method(filter, false);
+                let get_method = self.expand_model_get_method(filter, false, filter.unique);
                 let filter_method = self.expand_model_filter_method(filter, false);
 
                 quote!(
@@ -49,7 +58,16 @@ impl Expand<'_> {
             .collect()
     }
 
-    fn expand_model_get_method(&self, filter: &Filter, self_into_query: bool) -> TokenStream {
+    /// Expands the `get_by_*`, `update_by_*`, and `delete_by_*` methods for
+    /// `filter`. The `get_by_*` method is only emitted when `unique` is set,
+    /// because it returns a single record; on a non-unique field set it would
+    /// silently return an arbitrary match.
+    fn expand_model_get_method(
+        &self,
+        filter: &Filter,
+        self_into_query: bool,
+        unique: bool,
+    ) -> TokenStream {
         let toasty = &self.toasty;
         let vis = &self.model.vis;
         let model_ident = &self.model.ident;
@@ -76,13 +94,19 @@ impl Expand<'_> {
             base = quote!(Self::);
         }
 
-        quote! {
-            #[doc = #doc_get]
-            #vis async fn #get_method_ident(#self_arg executor: &mut dyn #toasty::Executor, #( #args ),* ) -> #toasty::Result<#model_ident> {
-                #base #filter_method_ident( #( #arg_idents ),* )
-                    .get(executor)
-                    .await
+        let get_method = unique.then(|| {
+            quote! {
+                #[doc = #doc_get]
+                #vis async fn #get_method_ident(#self_arg executor: &mut dyn #toasty::Executor, #( #args ),* ) -> #toasty::Result<#model_ident> {
+                    #base #filter_method_ident( #( #arg_idents ),* )
+                        .get(executor)
+                        .await
+                }
             }
+        });
+
+        quote! {
+            #get_method
 
             #[doc = #doc_update]
             #vis fn #update_method_ident(#self_arg #( #args ),* ) -> #update_query_struct_ident {
@@ -139,7 +163,11 @@ impl Expand<'_> {
         self.filters
             .iter()
             .map(|filter| {
-                let get_method = self.expand_model_get_method(filter, true);
+                let get_method = self.expand_model_get_method(
+                    filter,
+                    true,
+                    filter.unique || filter.relation_unique,
+                );
                 let filter_method = self.expand_model_filter_method(filter, true);
 
                 quote!(
@@ -241,14 +269,20 @@ impl<'a> BuildModelFilters<'a> {
                 continue;
             };
 
+            let unique = self.covers_unique_index(&fields);
+
             if let Some(filter) = self.filters.get_mut(&fields) {
                 filter.only_relation = false;
+                filter.unique = unique;
+                filter.relation_unique |= unique;
             } else {
                 self.filters.insert(
                     fields.clone(),
                     Filter {
                         fields: fields.clone(),
                         only_relation: false,
+                        unique,
+                        relation_unique: unique,
                         get_method_ident: self.method_ident(&fields, "get"),
                         filter_method_ident: self.method_ident(&fields, "filter"),
                         update_method_ident: self.method_ident(&fields, "update"),
@@ -259,15 +293,22 @@ impl<'a> BuildModelFilters<'a> {
 
             // Now add fitlers for relation structs
 
+            // The dropped leading fields are expected to come from the
+            // relation scope, so the suffix identifies one record when the
+            // full field set does.
             for i in 0..fields.len() {
                 let fields = fields[i..].to_vec();
 
-                if !self.filters.contains_key(&fields) {
+                if let Some(filter) = self.filters.get_mut(&fields) {
+                    filter.relation_unique |= unique;
+                } else {
                     self.filters.insert(
                         fields.clone(),
                         Filter {
                             fields: fields.clone(),
                             only_relation: true,
+                            unique: false,
+                            relation_unique: unique,
                             get_method_ident: self.method_ident(&fields, "get"),
                             filter_method_ident: self.method_ident(&fields, "filter"),
                             update_method_ident: self.method_ident(&fields, "update"),
@@ -279,6 +320,19 @@ impl<'a> BuildModelFilters<'a> {
 
             self.recurse(&fields);
         }
+    }
+
+    /// Returns `true` when `fields` include every field of some unique index
+    /// (including the primary key), meaning the field set identifies at most
+    /// one record.
+    fn covers_unique_index(&self, fields: &[usize]) -> bool {
+        self.model.indices.iter().any(|index| {
+            (index.unique || index.primary_key)
+                && index
+                    .fields
+                    .iter()
+                    .all(|index_field| fields.contains(&index_field.field))
+        })
     }
 
     fn find_index(&self, fields: &[usize]) -> Option<&'a Index> {

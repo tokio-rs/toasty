@@ -28,7 +28,10 @@ println!("Found: {}", user.name);
 
 The method name matches the key field name. A model with `#[key] code: String`
 generates `get_by_code()`. Composite keys generate combined names like
-`get_by_student_id_and_course_id()`.
+`get_by_student_id_and_course_id()`. Toasty generates `get_by_*` only for field
+sets that identify a single record, so a composite key gets no `get_by_*` for a
+leading subset such as `get_by_student_id()`. Use `filter_by_student_id()` to
+query every record that shares that prefix.
 
 > **Runnable example:** [`quickstart-blog`] walks the full create → query → update → delete cycle over a `has_many`/`belongs_to` relationship.
 
