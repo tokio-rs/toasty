@@ -37,6 +37,7 @@ fn field(model: ModelId, index: usize, name: &str, ty: FieldTy) -> Field {
             app: Some(name.to_string()),
             storage: None,
         },
+        comment: None,
         ty,
         nullable: false,
         primary_key: false,
@@ -69,6 +70,7 @@ fn root(id: ModelId, name: &str) -> Model {
             index,
         },
         table_name: name.to_string(),
+        comment: None,
         indices: vec![Index {
             id: index,
             name: None,

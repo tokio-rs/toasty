@@ -50,6 +50,10 @@ pub struct MigrationConfig {
     /// constructor runs too early to observe.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub table_name_prefix: Option<String>,
+
+    /// Whether generated migrations manage native table and column comments.
+    #[serde(default)]
+    pub schema_comments: bool,
 }
 
 /// Controls the prefix format used when naming generated migration files.
@@ -82,6 +86,7 @@ impl Default for MigrationConfig {
             prefix_style: MigrationPrefixStyle::Sequential,
             flavor: None,
             table_name_prefix: None,
+            schema_comments: false,
         }
     }
 }
@@ -113,6 +118,12 @@ impl MigrationConfig {
     /// Set the table name prefix the extracted schema is lowered with
     pub fn table_name_prefix(mut self, prefix: impl Into<String>) -> Self {
         self.table_name_prefix = Some(prefix.into());
+        self
+    }
+
+    /// Configure whether generated migrations manage native schema comments.
+    pub fn schema_comments(mut self, enabled: bool) -> Self {
+        self.schema_comments = enabled;
         self
     }
 
