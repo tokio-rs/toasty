@@ -398,6 +398,40 @@ fn composite_pk_full_equality_sets_key_values() -> Result<()> {
 }
 
 #[test]
+fn pk_extra_equalities_stay_in_result_filter() -> Result<()> {
+    let cx = sqlite_test_cx();
+    let pk_eq = |value: stmt::Value| {
+        stmt::Expr::eq(
+            stmt::Expr::Reference(stmt::ExprReference::column(0, 0)),
+            stmt::Expr::Value(value),
+        )
+    };
+
+    // A second equality on the key, or a `= NULL` that never matches, is not
+    // part of the key; it must still filter the fetched row.
+    let one = || pk_eq(1i64.into());
+    for (filter, extra) in [
+        (
+            stmt::Expr::and(one(), pk_eq(2i64.into())),
+            pk_eq(2i64.into()),
+        ),
+        (
+            stmt::Expr::and(pk_eq(stmt::Value::Null), one()),
+            pk_eq(stmt::Value::Null),
+        ),
+    ] {
+        let plan = cx.plan_basic_query_with_filter(filter)?;
+
+        let expected = stmt::Value::List(vec![stmt::Value::Record(stmt::ValueRecord::from_vec(
+            vec![stmt::Value::from(1i64)],
+        ))]);
+        assert_eq!(plan.key_values, Some(stmt::Expr::Value(expected)));
+        assert_eq!(plan.result_filter, Some(extra));
+    }
+    Ok(())
+}
+
+#[test]
 fn composite_pk_partition_key_only_does_not_set_key_values() -> Result<()> {
     // Schema: Todo { user_id (pk partition), status (pk sort) }
     // Only the partition key is specified — cannot form a full key record.
@@ -427,7 +461,7 @@ fn any_map_with_arg_base_passes_through_for_dynamodb() {
         ),
     ));
 
-    let result = or_rewrite::index_filter_to_any_map(filter.clone());
+    let result = or_rewrite::index_filter_to_any_map(filter.clone()).unwrap();
     assert_eq!(
         result, filter,
         "batch-load ANY(MAP(arg, pred)) should pass through unchanged"
@@ -538,6 +572,62 @@ fn composite_pk_or_becomes_any_map_for_dynamodb() -> Result<()> {
     );
     assert!(plan.result_filter.is_none());
     assert!(plan.post_filter.is_none());
+    Ok(())
+}
+
+#[test]
+fn chooses_lowest_cost_index_and_first_on_ties() -> Result<()> {
+    #[allow(dead_code)]
+    #[derive(toasty::Model)]
+    struct Indexed {
+        #[key]
+        id: String,
+        #[unique]
+        name: String,
+    }
+
+    let app_schema = app::Schema::from_macro([Indexed::schema()])?;
+    let cx = TestCx {
+        schema: Builder::new().build(app_schema, &Capability::SQLITE)?,
+        capability: &Capability::SQLITE,
+    };
+
+    for op in [stmt::BinaryOp::Gt, stmt::BinaryOp::Eq] {
+        let filter = stmt::Expr::and(
+            stmt::Expr::binary_op(
+                stmt::Expr::Reference(stmt::ExprReference::column(0, 0)),
+                op,
+                "a",
+            ),
+            stmt::Expr::eq(
+                stmt::Expr::Reference(stmt::ExprReference::column(0, 1)),
+                "b",
+            ),
+        );
+        let plan = cx.plan_basic_query_with_filter(filter)?;
+        assert_eq!(plan.index.primary_key, op.is_eq());
+    }
+    Ok(())
+}
+
+#[test]
+fn no_matching_index_respects_scan_capability() -> Result<()> {
+    let cx = sqlite_test_cx();
+    let stmt = cx.basic_query_with_filter(stmt::Expr::eq(
+        stmt::Expr::Reference(stmt::ExprReference::column(0, 1)),
+        "name",
+    ));
+    assert!(plan_index_path(&cx.schema, cx.capability, &stmt)?.is_none());
+
+    let capability = Capability {
+        scan: false,
+        ..Capability::SQLITE
+    };
+    assert!(
+        plan_index_path(&cx.schema, &capability, &stmt)
+            .unwrap_err()
+            .is_unsupported_feature()
+    );
     Ok(())
 }
 

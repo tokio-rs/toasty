@@ -2,11 +2,8 @@ use crate::Result;
 
 use async_trait::async_trait;
 use std::borrow::Cow;
+use toasty_core::driver::Connection;
 use toasty_core::driver::{Capability, ConnectContext, ConnectionUrl, Driver};
-use toasty_core::{
-    driver::Connection,
-    schema::{db::Migration, diff},
-};
 
 /// A connection to a database, wrapping the specific driver implementation.
 pub struct Connect {
@@ -32,6 +29,7 @@ impl Connect {
     /// | `sqlite` | SQLite | `sqlite` |
     /// | `postgresql` / `postgres` | PostgreSQL | `postgresql` |
     /// | `mysql` | MySQL | `mysql` |
+    /// | `mariadb` | MariaDB | `mariadb` |
     /// | `dynamodb` | DynamoDB | `dynamodb` |
     /// | `turso` | Turso | `turso` |
     ///
@@ -44,6 +42,7 @@ impl Connect {
             not(any(
                 feature = "dynamodb",
                 feature = "mysql",
+                feature = "mariadb",
                 feature = "postgresql",
                 feature = "sqlite",
                 feature = "turso"
@@ -76,6 +75,15 @@ impl Connect {
             "mysql" => {
                 return Err(toasty_core::Error::unsupported_feature(
                     "`mysql` feature not enabled",
+                ));
+            }
+
+            #[cfg(feature = "mariadb")]
+            "mariadb" => Box::new(toasty_driver_mysql::MariaDB::new(url.as_str())?),
+            #[cfg(not(feature = "mariadb"))]
+            "mariadb" => {
+                return Err(toasty_core::Error::unsupported_feature(
+                    "`mariadb` feature not enabled",
                 ));
             }
 
@@ -133,8 +141,8 @@ impl Driver for Connect {
         self.driver.connect(cx).await
     }
 
-    fn generate_migration(&self, schema_diff: &diff::Schema<'_>) -> Migration {
-        self.driver.generate_migration(schema_diff)
+    fn max_connections(&self) -> Option<usize> {
+        self.driver.max_connections()
     }
 
     async fn reset_db(&self) -> Result<()> {

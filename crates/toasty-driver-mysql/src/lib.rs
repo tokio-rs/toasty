@@ -1,48 +1,44 @@
 #![warn(missing_docs)]
 #![allow(clippy::needless_range_loop)]
 
-//! Toasty driver for [MySQL](https://www.mysql.com/) using
-//! [SQLx](https://docs.rs/sqlx).
+//! Toasty drivers for [MySQL](https://www.mysql.com/) and
+//! [MariaDB](https://mariadb.org/) 11.8 and later, using [SQLx](https://docs.rs/sqlx).
 //!
 //! # Examples
 //!
 //! ```no_run
-//! use toasty_driver_mysql::MySQL;
+//! use toasty_driver_mysql::{MySQL, MariaDB};
 //!
 //! let driver = MySQL::new("mysql://localhost/mydb").unwrap();
+//! let driver = MariaDB::new("mariadb://localhost/mydb").unwrap();
 //! ```
+
+mod mariadb;
+pub use mariadb::MariaDB;
 
 mod value;
 pub(crate) use value::Value;
 
 use async_trait::async_trait;
-use sqlx_core::{
-    connection::{ConnectOptions as _, Connection as SqlxConnection},
-    row::Row,
-    sql_str::AssertSqlSafe,
-};
-use sqlx_mysql::{MySqlArguments, MySqlConnectOptions, MySqlConnection, MySqlDatabaseError};
+use sqlx::mysql::{MySqlArguments, MySqlConnectOptions, MySqlConnection, MySqlDatabaseError};
+use sqlx::{AssertSqlSafe, ConnectOptions as _, Connection as SqlxConnection, Row};
 use std::{borrow::Cow, cell::Cell, sync::Arc};
 use toasty_core::{
     Result, Schema,
     driver::{
-        Capability, ConnectContext, ConnectionUrl, Driver, ExecResponse, Operation, QueryLogConfig,
+        Capability, ConnectContext, ConnectionUrl, Dialect, Driver, ExecResponse, Operation,
+        QueryLogConfig,
         log::QueryLog,
         operation::{RawSqlRet, Transaction, TransactionMode},
     },
-    schema::{
-        db::{self, Migration, Table},
-        diff,
-    },
+    schema::db::{self, Table},
     stmt::{self, ValueRecord},
 };
 use toasty_sql::{self as sql};
 
 enum SqlReturn {
-    Count {
-        last_insert_id_hack: Option<u64>,
-        sql_is_insert: bool,
-    },
+    Count,
+    LastInsertId(stmt::Type),
     Infer,
     Types(Vec<stmt::Type>),
 }
@@ -52,12 +48,12 @@ enum SqlReturn {
 /// Transport and protocol failures become `ConnectionLost`. MySQL
 /// errors with numbers that Toasty understands become typed errors.
 /// Everything else becomes `DriverOperationFailed`.
-fn classify_mysql_error(e: sqlx_core::Error) -> toasty_core::Error {
+fn classify_mysql_error(e: sqlx::Error) -> toasty_core::Error {
     match e {
-        error @ (sqlx_core::Error::Io(_)
-        | sqlx_core::Error::Protocol(_)
-        | sqlx_core::Error::WorkerCrashed) => toasty_core::Error::connection_lost(error),
-        sqlx_core::Error::Database(database_error) => {
+        error @ (sqlx::Error::Io(_) | sqlx::Error::Protocol(_) | sqlx::Error::WorkerCrashed) => {
+            toasty_core::Error::connection_lost(error)
+        }
+        sqlx::Error::Database(database_error) => {
             let mysql_error = database_error
                 .try_downcast_ref::<MySqlDatabaseError>()
                 .expect("SQLx returned a non-MySQL database error from a MySQL connection");
@@ -67,7 +63,7 @@ fn classify_mysql_error(e: sqlx_core::Error) -> toasty_core::Error {
             match number {
                 1213 => toasty_core::Error::serialization_failure(message),
                 1792 => toasty_core::Error::read_only_transaction(message),
-                _ => toasty_core::Error::driver_operation_failed(sqlx_core::Error::Database(
+                _ => toasty_core::Error::driver_operation_failed(sqlx::Error::Database(
                     database_error,
                 )),
             }
@@ -77,7 +73,7 @@ fn classify_mysql_error(e: sqlx_core::Error) -> toasty_core::Error {
 }
 
 /// Classifies a SQLx error and records whether the connection is still usable.
-fn record_mysql_err(valid: &Cell<bool>, e: sqlx_core::Error) -> toasty_core::Error {
+fn record_mysql_err(valid: &Cell<bool>, e: sqlx::Error) -> toasty_core::Error {
     let err = classify_mysql_error(e);
     if err.is_connection_lost() {
         valid.set(false);
@@ -98,6 +94,7 @@ fn record_mysql_err(valid: &Cell<bool>, e: sqlx_core::Error) -> toasty_core::Err
 pub struct MySQL {
     url: String,
     opts: MySqlConnectOptions,
+    capability: &'static Capability,
 }
 
 impl MySQL {
@@ -106,12 +103,20 @@ impl MySQL {
     /// The URL must use the `mysql` scheme and include a database path, such as
     /// `mysql://user:pass@host:3306/dbname`.
     pub fn new(url: impl Into<String>) -> Result<Self> {
+        Self::with_capability(url, "mysql", &Capability::MYSQL)
+    }
+
+    fn with_capability(
+        url: impl Into<String>,
+        scheme: &str,
+        capability: &'static Capability,
+    ) -> Result<Self> {
         let url_str = url.into();
         let url = ConnectionUrl::parse(&url_str)?;
 
-        if !url.has_scheme("mysql") {
+        if !url.has_scheme(scheme) {
             return Err(toasty_core::Error::invalid_connection_url(format!(
-                "connection url does not have a `mysql` scheme; url={}",
+                "connection url does not have a `{scheme}` scheme; url={}",
                 url.as_str()
             )));
         }
@@ -136,7 +141,19 @@ impl MySQL {
             .map_err(toasty_core::Error::driver_operation_failed)?
             .disable_statement_logging();
 
-        Ok(Self { url: url_str, opts })
+        Ok(Self {
+            url: url_str,
+            opts,
+            capability,
+        })
+    }
+}
+
+/// The serializer for the dialect `capability` names.
+fn serializer<'a>(capability: &Capability, schema: &'a db::Schema) -> sql::Serializer<'a> {
+    match capability.sql {
+        Some(Dialect::MariaDb) => sql::Serializer::mariadb(schema),
+        _ => sql::Serializer::mysql(schema),
     }
 }
 
@@ -147,7 +164,7 @@ impl Driver for MySQL {
     }
 
     fn capability(&self) -> &'static Capability {
-        &Capability::MYSQL
+        self.capability
     }
 
     async fn connect(
@@ -157,20 +174,9 @@ impl Driver for MySQL {
         let conn = MySqlConnection::connect_with(&self.opts)
             .await
             .map_err(classify_mysql_error)?;
-        let mut connection = Connection::new(conn);
+        let mut connection = Connection::with_capability(conn, self.capability);
         connection.query_log = cx.query_log;
         Ok(Box::new(connection))
-    }
-
-    fn generate_migration(&self, schema_diff: &diff::Schema<'_>) -> Migration {
-        let statements = sql::MigrationStatement::from_diff(schema_diff, &Capability::MYSQL);
-
-        let sql_strings: Vec<String> = statements
-            .iter()
-            .map(|stmt| sql::Serializer::mysql(stmt.schema()).serialize(stmt.statement()))
-            .collect();
-
-        Migration::new_sql_with_breakpoints(&sql_strings)
     }
 
     async fn reset_db(&self) -> Result<()> {
@@ -183,15 +189,15 @@ impl Driver for MySQL {
 
         let dbname = format!("`{}`", dbname.replace('`', "``"));
 
-        sqlx_core::raw_sql::raw_sql(AssertSqlSafe(format!("DROP DATABASE IF EXISTS {dbname}")))
+        sqlx::raw_sql(AssertSqlSafe(format!("DROP DATABASE IF EXISTS {dbname}")))
             .execute(&mut conn)
             .await
             .map_err(classify_mysql_error)?;
-        sqlx_core::raw_sql::raw_sql(AssertSqlSafe(format!("CREATE DATABASE {dbname}")))
+        sqlx::raw_sql(AssertSqlSafe(format!("CREATE DATABASE {dbname}")))
             .execute(&mut conn)
             .await
             .map_err(classify_mysql_error)?;
-        sqlx_core::raw_sql::raw_sql(AssertSqlSafe(format!("USE {dbname}")))
+        sqlx::raw_sql(AssertSqlSafe(format!("USE {dbname}")))
             .execute(&mut conn)
             .await
             .map_err(classify_mysql_error)?;
@@ -208,15 +214,21 @@ pub struct Connection {
     /// passive validity flag, so the driver records one for [`is_valid`].
     valid: Cell<bool>,
     query_log: QueryLogConfig,
+    capability: &'static Capability,
 }
 
 impl Connection {
     /// Wraps an existing SQLx [`MySqlConnection`] as a Toasty connection.
     pub fn new(conn: MySqlConnection) -> Self {
+        Self::with_capability(conn, &Capability::MYSQL)
+    }
+
+    fn with_capability(conn: MySqlConnection, capability: &'static Capability) -> Self {
         Self {
             conn,
             valid: Cell::new(true),
             query_log: QueryLogConfig::default(),
+            capability,
         }
     }
 
@@ -227,39 +239,24 @@ impl Connection {
         ret: SqlReturn,
         log: &mut QueryLog<'_>,
     ) -> Result<ExecResponse> {
-        if let SqlReturn::Count {
-            last_insert_id_hack,
-            sql_is_insert,
-        } = ret
-        {
-            let result = sqlx_core::query::query_with(AssertSqlSafe(sql_as_str), args)
+        if matches!(ret, SqlReturn::Count | SqlReturn::LastInsertId(_)) {
+            let result = sqlx::query_with(AssertSqlSafe(sql_as_str), args)
                 .execute(&mut self.conn)
                 .await
                 .map_err(|e| record_mysql_err(&self.valid, e))?;
-            let count = result.rows_affected();
 
-            if let Some(num_rows) = last_insert_id_hack {
-                assert!(
-                    sql_is_insert,
-                    "last_insert_id_hack should only be used with INSERT statements"
-                );
-
-                let first_id = result.last_insert_id();
-                let results = (0..num_rows).map(move |offset| {
-                    let id = first_id + offset;
-                    Ok(ValueRecord::from_vec(vec![stmt::Value::U64(id)]))
-                });
-
-                log.rows(num_rows);
-                return Ok(ExecResponse::value_stream(stmt::ValueStream::from_iter(
-                    results,
+            if let SqlReturn::LastInsertId(ty) = ret {
+                let id = ty.cast(&(), stmt::Value::U64(result.last_insert_id()))?;
+                log.rows(1);
+                return Ok(ExecResponse::value_stream(stmt::ValueStream::from_vec(
+                    vec![ValueRecord::from_vec(vec![id]).into()],
                 )));
             }
 
-            return Ok(ExecResponse::count(count));
+            return Ok(ExecResponse::count(result.rows_affected()));
         }
 
-        let rows = sqlx_core::query::query_with(AssertSqlSafe(sql_as_str), args)
+        let rows = sqlx::query_with(AssertSqlSafe(sql_as_str), args)
             .fetch_all(&mut self.conn)
             .await
             .map_err(|e| record_mysql_err(&self.valid, e))?;
@@ -271,7 +268,7 @@ impl Connection {
             let mut values = Vec::with_capacity(row.len());
 
             match &ret {
-                SqlReturn::Count { .. } => unreachable!(),
+                SqlReturn::Count | SqlReturn::LastInsertId(_) => unreachable!(),
                 SqlReturn::Infer => {
                     for i in 0..row.len() {
                         let column = row.column(i);
@@ -310,11 +307,10 @@ impl Connection {
 
     /// Creates a table and its indices from a schema definition.
     pub async fn create_table(&mut self, schema: &db::Schema, table: &Table) -> Result<()> {
-        let serializer = sql::Serializer::mysql(schema);
-        let statement =
-            serializer.serialize(&sql::Statement::create_table(table, &Capability::MYSQL));
+        let serializer = serializer(self.capability, schema);
+        let statement = serializer.serialize(&sql::Statement::create_table(table, self.capability));
 
-        sqlx_core::query::query(AssertSqlSafe(statement))
+        sqlx::query(AssertSqlSafe(statement))
             .execute(&mut self.conn)
             .await
             .map_err(|e| record_mysql_err(&self.valid, e))?;
@@ -324,7 +320,7 @@ impl Connection {
                 table.name.as_str(),
                 table.comment.as_deref(),
             ));
-            sqlx_core::query::query(AssertSqlSafe(sql))
+            sqlx::query(AssertSqlSafe(sql))
                 .execute(&mut self.conn)
                 .await
                 .map_err(|e| record_mysql_err(&self.valid, e))?;
@@ -337,9 +333,9 @@ impl Connection {
             let sql = serializer.serialize(&sql::Statement::set_column_comment(
                 table.name.as_str(),
                 column,
-                &Capability::MYSQL,
+                self.capability,
             ));
-            sqlx_core::query::query(AssertSqlSafe(sql))
+            sqlx::query(AssertSqlSafe(sql))
                 .execute(&mut self.conn)
                 .await
                 .map_err(|e| record_mysql_err(&self.valid, e))?;
@@ -351,7 +347,7 @@ impl Connection {
             }
 
             let statement = serializer.serialize(&sql::Statement::create_index(index));
-            sqlx_core::query::query(AssertSqlSafe(statement))
+            sqlx::query(AssertSqlSafe(statement))
                 .execute(&mut self.conn)
                 .await
                 .map_err(|e| record_mysql_err(&self.valid, e))?;
@@ -370,27 +366,49 @@ impl From<MySqlConnection> for Connection {
 #[async_trait]
 impl toasty_core::driver::Connection for Connection {
     async fn exec(&mut self, schema: &Arc<Schema>, op: Operation) -> Result<ExecResponse> {
-        tracing::trace!(driver = "mysql", op = %op.name(), "driver exec");
+        let driver = match self.capability.sql {
+            Some(Dialect::MariaDb) => "mariadb",
+            _ => "mysql",
+        };
+        tracing::trace!(driver, op = %op.name(), "driver exec");
 
-        let (sql, typed_params, ret, last_insert_id_hack) = match op {
-            Operation::QuerySql(op) => (
-                sql::Statement::from(op.stmt),
-                op.params,
-                op.ret,
-                op.last_insert_id_hack,
-            ),
+        let (sql, typed_params, ret) = match op {
+            Operation::Insert(op) => {
+                // A surviving RETURNING clause means MariaDB, and a result
+                // set to read. For MySQL the planner strips it and asks for
+                // the auto-increment key alone, via LAST_INSERT_ID().
+                let returns_rows = op.stmt.returning().is_some();
+
+                let ret = match op.ret {
+                    Some(types) if returns_rows => SqlReturn::Types(types),
+                    Some(types) => {
+                        let [ty] = &types[..] else {
+                            return Err(toasty_core::Error::invalid_result(format!(
+                                "MySQL insert ID result requires one type, got {types:?}"
+                            )));
+                        };
+                        SqlReturn::LastInsertId(ty.clone())
+                    }
+                    None => SqlReturn::Count,
+                };
+                (sql::Statement::from(op.stmt), op.params, ret)
+            }
+            Operation::QuerySql(op) => {
+                let ret = match op.ret {
+                    Some(types) => SqlReturn::Types(types),
+                    None => SqlReturn::Count,
+                };
+                (sql::Statement::from(op.stmt), op.params, ret)
+            }
             Operation::RawSql(op) => {
                 let ret = match op.ret {
-                    RawSqlRet::None => SqlReturn::Count {
-                        last_insert_id_hack: None,
-                        sql_is_insert: false,
-                    },
+                    RawSqlRet::None => SqlReturn::Count,
                     RawSqlRet::Infer => SqlReturn::Infer,
                     RawSqlRet::Types(types) => SqlReturn::Types(types),
                 };
                 let mut log = QueryLog::sql(
                     &self.query_log,
-                    "mysql",
+                    driver,
                     &op.sql,
                     op.params.iter().map(|tv| &tv.value),
                 );
@@ -411,11 +429,12 @@ impl toasty_core::driver::Connection for Connection {
                 } = &op
                 {
                     return Err(toasty_core::Error::unsupported_feature(format!(
-                        "MySQL does not support TransactionMode::{mode:?}"
+                        "{} does not support TransactionMode::{mode:?}",
+                        self.capability.driver_name
                     )));
                 }
-                let statement = sql::Serializer::mysql(&schema.db).serialize_transaction(&op);
-                sqlx_core::raw_sql::raw_sql(AssertSqlSafe(statement))
+                let statement = serializer(self.capability, &schema.db).serialize_transaction(&op);
+                sqlx::raw_sql(AssertSqlSafe(statement))
                     .execute(&mut self.conn)
                     .await
                     .map_err(|e| record_mysql_err(&self.valid, e))?;
@@ -425,11 +444,11 @@ impl toasty_core::driver::Connection for Connection {
         };
 
         let (sql_as_str, arg_order) =
-            sql::Serializer::mysql(&schema.db).serialize_with_arg_order(&sql);
+            serializer(self.capability, &schema.db).serialize_with_arg_order(&sql);
 
         let mut log = QueryLog::sql(
             &self.query_log,
-            "mysql",
+            driver,
             &sql_as_str,
             arg_order.iter().map(|&pos| &typed_params[pos].value),
         );
@@ -460,14 +479,6 @@ impl toasty_core::driver::Connection for Connection {
                 .map_err(|e| record_mysql_err(&self.valid, e))?;
         }
 
-        let ret = match ret {
-            Some(types) => SqlReturn::Types(types),
-            None => SqlReturn::Count {
-                last_insert_id_hack,
-                sql_is_insert: matches!(sql, sql::Statement::Insert(_)),
-            },
-        };
-
         let result = self.exec_sql(&sql_as_str, args, ret, &mut log).await;
         log.finish(&result);
         result
@@ -484,7 +495,7 @@ impl toasty_core::driver::Connection for Connection {
     async fn applied_migrations(
         &mut self,
     ) -> Result<Vec<toasty_core::schema::db::AppliedMigration>> {
-        sqlx_core::query::query(
+        sqlx::query(
             "CREATE TABLE IF NOT EXISTS __toasty_migrations (
                 id BIGINT UNSIGNED PRIMARY KEY,
                 name TEXT NOT NULL,
@@ -495,7 +506,7 @@ impl toasty_core::driver::Connection for Connection {
         .await
         .map_err(|e| record_mysql_err(&self.valid, e))?;
 
-        let ids = sqlx_core::query_scalar::query_scalar::<sqlx_mysql::MySql, u64>(
+        let ids = sqlx::query_scalar::<sqlx::mysql::MySql, u64>(
             "SELECT id FROM __toasty_migrations ORDER BY applied_at",
         )
         .fetch_all(&mut self.conn)
@@ -515,7 +526,7 @@ impl toasty_core::driver::Connection for Connection {
         migration: &toasty_core::schema::db::Migration,
     ) -> Result<()> {
         tracing::info!(id, name, "applying migration");
-        sqlx_core::query::query(
+        sqlx::query(
             "CREATE TABLE IF NOT EXISTS __toasty_migrations (
                 id BIGINT UNSIGNED PRIMARY KEY,
                 name TEXT NOT NULL,
@@ -533,7 +544,7 @@ impl toasty_core::driver::Connection for Connection {
             .map_err(|e| record_mysql_err(&self.valid, e))?;
 
         for statement in migration.statements() {
-            if let Err(error) = sqlx_core::raw_sql::raw_sql(AssertSqlSafe(statement))
+            if let Err(error) = sqlx::raw_sql(AssertSqlSafe(statement))
                 .execute(&mut *transaction)
                 .await
             {
@@ -546,7 +557,7 @@ impl toasty_core::driver::Connection for Connection {
             }
         }
 
-        if let Err(error) = sqlx_core::query::query(
+        if let Err(error) = sqlx::query(
             "INSERT INTO __toasty_migrations (id, name, applied_at) VALUES (?, ?, NOW())",
         )
         .bind(id)

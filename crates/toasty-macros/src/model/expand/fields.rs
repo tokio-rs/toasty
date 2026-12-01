@@ -5,26 +5,18 @@ use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 
 const FIELD_STRUCT_RESERVED_METHODS: &[&str] = &[
-    "from_path",
-    "path",
     "eq",
     "ne",
     "in_query",
     "into_root",
     "filter",
     "order_by",
+    "limit",
     "create",
 ];
 
-const FIELD_LIST_STRUCT_RESERVED_METHODS: &[&str] = &[
-    "from_path",
-    "path",
-    "any",
-    "all",
-    "filter",
-    "order_by",
-    "create",
-];
+const FIELD_LIST_STRUCT_RESERVED_METHODS: &[&str] =
+    &["any", "all", "filter", "order_by", "limit", "create"];
 
 impl Expand<'_> {
     pub(super) fn expand_field_struct(&self) -> TokenStream {
@@ -33,6 +25,16 @@ impl Expand<'_> {
         let field_struct_ident = self.field_struct_ident();
         let model_ident = &self.model.ident;
         let schema_trait = self.schema_trait();
+        let (struct_generics, generics, target_ty) =
+            if matches!(self.model.kind, ModelKind::Root(_)) {
+                (
+                    quote!(__Origin, __Target = #model_ident),
+                    quote!(__Origin, __Target),
+                    quote!(__Target),
+                )
+            } else {
+                (quote!(__Origin), quote!(__Origin), quote!(#model_ident))
+            };
         // Cloned so the field-method closure below can capture it by move while
         // `into_root` keeps using the original.
         let field_schema_trait = schema_trait.clone();
@@ -55,18 +57,26 @@ impl Expand<'_> {
             .iter()
             .enumerate()
             .filter(|(_, field)| {
-                !util::ident_is_reserved(&field.name.ident, FIELD_STRUCT_RESERVED_METHODS)
+                let ident = &field.name.ident;
+
+                if util::ident_is_reserved(ident, FIELD_STRUCT_RESERVED_METHODS) {
+                    return false;
+                }
+
+                true
             })
             .map(move |(offset, field)| {
                 let field_ident = &field.name.ident;
                 let field_offset = util::int(offset);
 
-                // Relation fields in embedded types have no filter path yet;
-                // only their key fields are queryable. The offset comes from
-                // the enumeration above, so skipping does not shift later
-                // fields.
+                // `belongs_to` is the only relation kind allowed in embedded
+                // types; its accessor below works for embeds because it
+                // chains off `self.path()` (which may itself be
+                // embed-rooted). Anything else has no filter path. The
+                // offset comes from the enumeration above, so skipping does
+                // not shift later fields.
                 if !matches!(self.model.kind, ModelKind::Root(_))
-                    && !matches!(&field.ty, Primitive(_))
+                    && !matches!(&field.ty, Primitive(_) | BelongsTo(_))
                 {
                     return TokenStream::new();
                 }
@@ -79,7 +89,12 @@ impl Expand<'_> {
                         // `#[document]`) yields a chainable Fields handle
                         // (`profile().name()`), a `Vec<_>` collection yields a
                         // list leaf.
-                        self.expand_primitive_field_method(field_ident, ty, &field_offset)
+                        self.expand_primitive_field_method(
+                            field_ident,
+                            ty,
+                            &field_offset,
+                            &quote!(self.path.clone()),
+                        )
                     }
                     BelongsTo(rel) => {
                         self.expand_one_relation_field_method(
@@ -87,6 +102,7 @@ impl Expand<'_> {
                             quote!(#toasty::RelationOneField),
                             &rel.ty,
                             &field_offset,
+                            &quote!(self.path.clone()),
                         )
                     }
                     HasOne(rel) => {
@@ -95,13 +111,14 @@ impl Expand<'_> {
                             quote!(#toasty::RelationOneField),
                             &rel.ty,
                             &field_offset,
+                            &quote!(self.path.clone()),
                         )
                     }
                     HasMany(rel) => {
                         let ty = &rel.ty;
                         let span = field_ident.span();
                         let path = quote! {
-                            self.path().chain(<#model_ident as #field_schema_trait>::path_field(#field_offset))
+                            self.path.clone().chain(<#model_ident as #field_schema_trait>::path_field(#field_offset))
                         };
 
                         if rel.via.is_some() {
@@ -122,7 +139,7 @@ impl Expand<'_> {
                         } else {
                             quote_spanned! { span=>
                                 #vis fn #field_ident(&self) -> <<#ty as #toasty::RelationManyField>::Target as #toasty::Model>::ManyField<__Origin> {
-                                    <<<#ty as #toasty::RelationManyField>::Target as #toasty::Model>::ManyField<__Origin>>::from_path(#path)
+                                    <<#ty as #toasty::RelationManyField>::Target as #toasty::Model>::new_many_field(#path)
                                 }
                             }
                         }
@@ -134,40 +151,41 @@ impl Expand<'_> {
         // for this struct" errors point at `struct User`, not at the derive.
         let model_span = model_ident.span();
         let struct_def = quote_spanned! { model_span=>
-            #vis struct #field_struct_ident<__Origin> {
-                path: #toasty::Path<__Origin, #model_ident>,
+            #vis struct #field_struct_ident<#struct_generics> {
+                path: #toasty::Path<__Origin, #target_ty>,
             }
         };
 
-        let include_modifier_methods = self.expand_include_modifier_methods(quote!(#model_ident));
-        let comparison_methods = self.expand_field_struct_comparison_methods();
+        let include_modifier_methods = self.expand_include_modifier_methods(target_ty.clone());
+        let comparison_methods = self.expand_field_struct_comparison_methods(&target_ty);
 
         quote!(
             #struct_def
 
-            impl<__Origin> #field_struct_ident<__Origin> {
-                #vis const fn from_path(path: #toasty::Path<__Origin, #model_ident>) -> #field_struct_ident<__Origin> {
-                    #field_struct_ident { path }
-                }
-
-                fn path(&self) -> #toasty::Path<__Origin, #model_ident> {
-                    self.path.clone()
-                }
-
+            #[allow(dead_code)]
+            impl<#generics> #field_struct_ident<#generics> {
                 #vis fn in_query(self, rhs: impl #toasty::IntoStatement<Returning = #toasty::List<#model_ident>>) -> #toasty::stmt::Expr<bool> {
-                    self.path.in_query(rhs)
+                    // Optional relations still test membership in a query of models.
+                    let path: #toasty::core::stmt::Path = self.path.into();
+                    #toasty::stmt::Expr::from_untyped(
+                        #toasty::core::stmt::Expr::in_subquery(
+                            path.into_stmt(),
+                            rhs.into_statement().into_untyped().into_query_unwrap(),
+                        )
+                    )
                 }
 
                 #comparison_methods
 
-                /// Discard `self`'s origin parameter and return a fresh
-                /// fields struct typed against this model. Used by
+                /// Return a fresh fields struct rooted at this model. Used by
                 /// `update!` to build `stmt::patch` paths for embedded
                 /// partial updates.
                 #[doc(hidden)]
                 pub fn into_root(self) -> #field_struct_ident<#model_ident> {
                     let _ = self;
-                    #field_struct_ident::from_path(<#model_ident as #schema_trait>::path_root())
+                    #field_struct_ident {
+                        path: <#model_ident as #schema_trait>::path_root(),
+                    }
                 }
 
                 #include_modifier_methods
@@ -177,24 +195,28 @@ impl Expand<'_> {
                 #( #methods )*
             }
 
-            impl<__Origin> Into<#toasty::Path<__Origin, #model_ident>> for #field_struct_ident<__Origin> {
-                fn into(self) -> #toasty::Path<__Origin, #model_ident> {
+            impl<#generics> Into<#toasty::Path<__Origin, #target_ty>> for #field_struct_ident<#generics> {
+                fn into(self) -> #toasty::Path<__Origin, #target_ty> {
                     self.path
                 }
             }
 
-            impl<__Origin> #toasty::IntoExpr<#model_ident> for #field_struct_ident<__Origin> {
-                fn into_expr(self) -> #toasty::stmt::Expr<#model_ident> {
+            impl<#generics> #toasty::foreign_key::FieldPath for #field_struct_ident<#generics> {
+                type Ty = #target_ty;
+            }
+
+            impl<#generics> #toasty::IntoExpr<#target_ty> for #field_struct_ident<#generics> {
+                fn into_expr(self) -> #toasty::stmt::Expr<#target_ty> {
                     self.path.into_expr()
                 }
 
-                fn by_ref(&self) -> #toasty::stmt::Expr<#model_ident> {
+                fn by_ref(&self) -> #toasty::stmt::Expr<#target_ty> {
                     self.path.by_ref()
                 }
             }
 
-            impl<__Origin> Into<#toasty::stmt::Include<__Origin, #model_ident>> for #field_struct_ident<__Origin> {
-                fn into(self) -> #toasty::stmt::Include<__Origin, #model_ident> {
+            impl<#generics> Into<#toasty::stmt::Include<__Origin, #target_ty>> for #field_struct_ident<#generics> {
+                fn into(self) -> #toasty::stmt::Include<__Origin, #target_ty> {
                     self.path.into()
                 }
             }
@@ -208,15 +230,12 @@ impl Expand<'_> {
     /// root model they compare a model reference (lowering to its primary
     /// key), on an embedded struct the engine decomposes the record
     /// across columns (AND for eq, OR for ne). The ordering methods —
-    /// `gt`/`ge`/`lt`/`le` and `asc`/`desc` — are newtype-only: a single
-    /// column keeps the backend's own ordering, while record ordering has
-    /// no shared cross-backend definition. The syntactic newtype check
-    /// suffices because a newtype over a non-single-column inner fails to
-    /// derive — see `expand_embedded_indexable_impl`.
-    fn expand_field_struct_comparison_methods(&self) -> TokenStream {
+    /// `gt`/`ge`/`lt`/`le` and `asc`/`desc` — are tuple-newtype-only.
+    /// Multi-field structs do not expose record ordering because backends do
+    /// not share the same semantics.
+    fn expand_field_struct_comparison_methods(&self, target_ty: &TokenStream) -> TokenStream {
         let toasty = &self.toasty;
         let vis = &self.model.vis;
-        let model_ident = &self.model.ident;
 
         let names: &[&str] = if self.canonical_newtype_inner().is_some() {
             &["eq", "ne", "gt", "ge", "lt", "le"]
@@ -227,7 +246,7 @@ impl Expand<'_> {
         let methods = names.iter().map(|name| {
             let method_ident = quote::format_ident!("{name}");
             quote! {
-                #vis fn #method_ident(self, rhs: impl #toasty::IntoExpr<#model_ident>) -> #toasty::stmt::Expr<bool> {
+                #vis fn #method_ident(self, rhs: impl #toasty::IntoExpr<#target_ty>) -> #toasty::stmt::Expr<bool> {
                     use #toasty::IntoExpr;
                     self.path.#method_ident(rhs.into_expr())
                 }
@@ -273,6 +292,14 @@ impl Expand<'_> {
                     #toasty::stmt::Query::<#toasty::stmt::List<#model_ident>>::all(),
                 ).order_by(order_by)
             }
+
+            /// Limits the related rows loaded by `.include(...)`, per parent record.
+            #vis fn limit(self, n: usize) -> #toasty::stmt::Include<__Origin, #target_ty> {
+                #toasty::stmt::Include::from_path_and_query(
+                    self.path,
+                    #toasty::stmt::Query::<#toasty::stmt::List<#model_ident>>::all(),
+                ).limit(n)
+            }
         }
     }
 
@@ -290,7 +317,7 @@ impl Expand<'_> {
         // variants via `#[shared(name)]`. Emit each accessor name only once to
         // avoid duplicate method definitions. Root models and embedded structs
         // can never have duplicate field names, so this dedup is a no-op there.
-        let mut seen_names = std::collections::HashSet::new();
+        let mut seen_names = indexmap::IndexSet::new();
         let methods = self
             .model
             .fields
@@ -349,7 +376,7 @@ impl Expand<'_> {
                         quote_spanned! { span=>
                             #vis fn #field_ident(&self) -> #toasty::ViaPath<#ty, __Origin> {
                                 <<#ty as #toasty::ViaManyField>::Target as #toasty::ViaTarget>::new_path(
-                                    self.path().chain(
+                                    self.path.clone().chain(
                                         <#model_ident as #schema_trait>::path_field(#field_offset)
                                     )
                                 )
@@ -415,15 +442,8 @@ impl Expand<'_> {
         quote!(
             #struct_def
 
+            #[allow(dead_code)]
             impl<__Origin> #field_list_struct_ident<__Origin> {
-                #vis const fn from_path(path: #toasty::Path<__Origin, #toasty::List<#model_ident>>) -> #field_list_struct_ident<__Origin> {
-                    #field_list_struct_ident { path }
-                }
-
-                fn path(&self) -> #toasty::Path<__Origin, #toasty::List<#model_ident>> {
-                    self.path.clone()
-                }
-
                 #any_method
 
                 #include_modifier_methods
@@ -555,7 +575,7 @@ impl Expand<'_> {
         quote_spanned! { span=>
             #vis fn #field_ident(&self) -> <#ty as #toasty::Field>::ListPath<__Origin> {
                 <#ty as #toasty::Field>::new_list_path(
-                    self.path().chain(
+                    self.path.clone().chain(
                         <#model_ident as #schema_trait>::path_field(#field_offset)
                     )
                 )
@@ -580,8 +600,8 @@ impl Expand<'_> {
 
         quote_spanned! { span=>
             #vis fn #field_ident(&self) -> <<#ty as #field_trait>::Target as #toasty::Model>::ManyField<__Origin> {
-                <<<#ty as #field_trait>::Target as #toasty::Model>::ManyField<__Origin>>::from_path(
-                    self.path().chain(
+                <<#ty as #field_trait>::Target as #toasty::Model>::new_many_field(
+                    self.path.clone().chain(
                         <#model_ident as #schema_trait>::path_field(#field_offset)
                     )
                 )

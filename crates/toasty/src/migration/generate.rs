@@ -1,5 +1,5 @@
 use crate::{
-    db::Driver,
+    db::Capability,
     schema::{db, diff},
 };
 
@@ -12,7 +12,7 @@ use super::Snapshot;
 /// policies.
 #[derive(Debug)]
 pub struct Generated {
-    /// The driver-specific migration statements.
+    /// The migration statements for the target database.
     pub migration: db::Migration,
 
     /// Snapshot of the schema after the migration is applied.
@@ -43,16 +43,17 @@ impl GenerateOptions {
 
 /// Generate a database migration from `previous` to `next`.
 ///
-/// Returns `None` when the schemas are equivalent after applying
-/// `rename_hints`.
+/// The migration SQL is rendered in the dialect named by `capability.sql`;
+/// no database connection is involved. Returns `None` when the schemas are
+/// equivalent after applying `rename_hints`.
 pub fn generate(
-    driver: &dyn Driver,
+    capability: &Capability,
     previous: &db::Schema,
     next: &db::Schema,
     rename_hints: &diff::RenameHints,
 ) -> Option<Generated> {
     generate_with_options(
-        driver,
+        capability,
         previous,
         next,
         rename_hints,
@@ -62,13 +63,12 @@ pub fn generate(
 
 /// Generate a database migration using the supplied materialization options.
 pub fn generate_with_options(
-    driver: &dyn Driver,
+    capability: &Capability,
     previous: &db::Schema,
     next: &db::Schema,
     rename_hints: &diff::RenameHints,
     options: GenerateOptions,
 ) -> Option<Generated> {
-    let capability = driver.capability();
     let mut effective_previous = previous.clone();
     let mut effective_next = next.clone();
 
@@ -86,7 +86,7 @@ pub fn generate_with_options(
     }
 
     Some(Generated {
-        migration: driver.generate_migration(&schema_diff),
+        migration: toasty_sql::generate_migration(&schema_diff, capability),
         snapshot: Snapshot::new(effective_next),
     })
 }
@@ -134,7 +134,7 @@ fn carry_comments(previous: &db::Schema, next: &mut db::Schema, rename_hints: &d
     }
 }
 
-fn filter_unsupported_comments(schema: &mut db::Schema, capability: &crate::db::Capability) {
+fn filter_unsupported_comments(schema: &mut db::Schema, capability: &Capability) {
     for table in &mut schema.tables {
         if !capability.schema_comments.table {
             table.comment = None;

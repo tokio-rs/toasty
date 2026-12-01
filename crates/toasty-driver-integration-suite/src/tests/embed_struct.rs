@@ -1266,6 +1266,45 @@ pub async fn embedded_struct_with_jiff_fields(t: &mut Test) -> Result<()> {
     Ok(())
 }
 
+/// Tests ordering by a timestamp field inside an embedded struct.
+#[driver_test(requires(sql))]
+pub async fn order_by_embedded_timestamp(t: &mut Test) -> Result<()> {
+    #[derive(Debug, toasty::Embed)]
+    struct Schedule {
+        starts_at: jiff::Timestamp,
+    }
+
+    #[derive(Debug, toasty::Model)]
+    struct Event {
+        #[key]
+        #[auto]
+        id: uuid::Uuid,
+        schedule: Schedule,
+    }
+
+    let mut db = t.setup_db(models!(Event)).await;
+
+    for secs in [1_700_000_200, 1_700_000_000, 1_700_000_100] {
+        Event::create()
+            .schedule(Schedule {
+                starts_at: jiff::Timestamp::from_second(secs).unwrap(),
+            })
+            .exec(&mut db)
+            .await?;
+    }
+
+    let events = Event::all()
+        .order_by(Event::fields().schedule().starts_at().asc())
+        .exec(&mut db)
+        .await?;
+    let secs: Vec<i64> = events
+        .iter()
+        .map(|e| e.schedule.starts_at.as_second())
+        .collect();
+    assert_eq!(secs, [1_700_000_000, 1_700_000_100, 1_700_000_200]);
+    Ok(())
+}
+
 /// Tests a unit enum embedded as a field inside an embedded struct (enum-in-struct nesting).
 /// The struct flattens to columns including the enum's discriminant column.
 #[driver_test]
@@ -1318,6 +1357,73 @@ pub async fn unit_enum_in_embedded_struct(t: &mut Test) -> Result<()> {
 
     let found = Task::get_by_id(&mut db, &task.id).await?;
     assert_eq!(found.meta.priority, Priority::Normal);
+
+    Ok(())
+}
+
+/// A data-carrying enum inside an embedded struct is replaced through a
+/// patch on the struct: the record value is substituted into every column
+/// of the nested enum (discriminant and variant fields), and the struct's
+/// other fields are untouched.
+#[driver_test]
+pub async fn patch_data_enum_inside_embedded_struct(t: &mut Test) -> Result<()> {
+    #[derive(Debug, PartialEq, toasty::Embed)]
+    enum Status {
+        Open,
+        Failed { reason: String },
+    }
+
+    #[derive(Debug, toasty::Embed)]
+    struct Meta {
+        label: String,
+        status: Status,
+    }
+
+    #[derive(Debug, toasty::Model)]
+    struct Task {
+        #[key]
+        #[auto]
+        id: uuid::Uuid,
+        meta: Meta,
+    }
+
+    let mut db = t.setup_db(models!(Task)).await;
+
+    let mut task = toasty::create!(Task {
+        meta: Meta {
+            label: "fix bug".to_string(),
+            status: Status::Open,
+        }
+    })
+    .exec(&mut db)
+    .await?;
+
+    task.update()
+        .meta(toasty::stmt::patch(
+            Meta::fields().status().into(),
+            Status::Failed {
+                reason: "flaky".to_string(),
+            },
+        ))
+        .exec(&mut db)
+        .await?;
+
+    let found = Task::get_by_id(&mut db, &task.id).await?;
+    assert_struct!(found.meta, {
+        label: "fix bug",
+        status: Status::Failed { reason: "flaky" },
+    });
+
+    task.update()
+        .meta(toasty::stmt::patch(
+            Meta::fields().status().into(),
+            Status::Open,
+        ))
+        .exec(&mut db)
+        .await?;
+
+    let found = Task::get_by_id(&mut db, &task.id).await?;
+    assert_struct!(found.meta, { label: "fix bug", status: Status::Open });
 
     Ok(())
 }

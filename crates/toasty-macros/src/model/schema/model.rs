@@ -107,6 +107,11 @@ pub(crate) struct ModelEmbeddedEnum {
     /// The list field struct identifier (e.g., `ContactInfoListFields`)
     pub(crate) field_list_struct_ident: syn::Ident,
 
+    /// Variant-selection builder struct identifier (e.g., `OwnerCreate`).
+    /// Returned by `EmbedCreate::create()`; one method per data-carrying
+    /// variant returns that variant's construction builder.
+    pub(crate) create_struct_ident: syn::Ident,
+
     /// The enum's variants with their names and discriminant values
     pub(crate) variants: Vec<Variant>,
 
@@ -184,6 +189,28 @@ impl Model {
         }
 
         for (index, node) in ast_fields.iter().enumerate() {
+            if is_embedded && node.ident.is_none() {
+                for attr in &node.attrs {
+                    let attr_name = if attr.path().is_ident("index") {
+                        Some("index")
+                    } else if attr.path().is_ident("unique") {
+                        Some("unique")
+                    } else {
+                        None
+                    };
+
+                    if let Some(attr_name) = attr_name {
+                        errs.push(syn::Error::new_spanned(
+                            attr,
+                            format!(
+                                "#[{attr_name}] cannot be placed on a newtype's inner field; \
+                                 place it on the named field that uses the newtype"
+                            ),
+                        ));
+                    }
+                }
+            }
+
             match Field::from_ast(node, &ast.ident, index, &names) {
                 Ok(field) => {
                     if model_attr.key.is_some()
@@ -731,6 +758,7 @@ impl Model {
             kind: ModelKind::EmbeddedEnum(ModelEmbeddedEnum {
                 field_struct_ident: suffixed_ident(&ast.ident, "Fields"),
                 field_list_struct_ident: suffixed_ident(&ast.ident, "ListFields"),
+                create_struct_ident: suffixed_ident(&ast.ident, "Create"),
                 variants,
                 storage_strategy,
             }),

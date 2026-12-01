@@ -103,6 +103,7 @@ encodes Rust values into them as follows:
 | `rust_decimal::Decimal` *(feature)* | `S` |
 | `jiff::Timestamp` *(feature)* | `S` (ISO 8601) |
 | `jiff::civil::Date` / `Time` / `DateTime` *(feature)* | `S` |
+| `jiff::tz::TimeZone` *(feature)* | `S` |
 | `toasty::stmt::IpCidr`, `toasty::stmt::IpInet` *(feature)* | `S` |
 | `toasty::stmt::MacAddr6`, `toasty::stmt::MacAddr8` *(feature)* | `S` |
 | Embedded `enum` | `S` (variant tag) plus per-variant data attributes |
@@ -391,9 +392,10 @@ tables plus one auxiliary table per unique index — with the GSIs and
 attribute definitions filled in from the model. Tables are created
 with on-demand billing.
 
-`generate_migration` and `apply_migration` are not implemented and
-will panic if called. The driver does not change column types, add
-GSIs, or rename attributes on an existing table — DynamoDB itself
+The `toasty` CLI does not generate migrations for DynamoDB, and the
+driver's `apply_migration` panics if called. The driver does not
+change column types, add GSIs, or rename attributes on an existing
+table — DynamoDB itself
 treats most of those as expensive or impossible operations, and Toasty
 does not paper over the difference.
 

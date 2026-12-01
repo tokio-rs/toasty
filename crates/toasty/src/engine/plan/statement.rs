@@ -25,13 +25,14 @@
 //! # How `Expr::Arg` flows through the planner
 //!
 //! `Expr::Arg(n)` appears throughout the statement to reference data from
-//! other statements. The meaning of `n` changes as the expression moves
-//! through the pipeline:
+//! other statements. In filters, `n` keeps one meaning until a MIR node is
+//! built: it indexes the planner's `args` list (`StmtArg`).
 //!
 //! ## HIR level (statement enters the planner)
 //!
-//! `Arg(n)` indexes into `stmt_info.args`, a list of `hir::Arg` entries
-//! created during lowering. Each entry is either:
+//! `args[n]` starts as `StmtArg::Hir(n)`, pointing at `stmt_info.args[n]`,
+//! a list of `hir::Arg` entries created during lowering. Each entry is
+//! either:
 //!
 //! - `Arg::Sub { stmt_id, input, .. }` — data from a child statement
 //!   (e.g., a subquery result used in an `IN` list)
@@ -52,48 +53,53 @@
 //! The `Arg(n)` positions in the statement expressions are unchanged at
 //! this point — they still reference HIR arg positions.
 //!
-//! ## After `rewrite_stmt_*_arg_dependencies`
+//! ## Batch-load rewrites
 //!
-//! These methods rewrite `Arg` nodes in **assignments and insert values
-//! only** (not the filter). They read the cells populated above:
+//! A rewrite that needs an `Arg` reading a whole `load_data.inputs` entry,
+//! rather than an HIR arg, appends a `StmtArg::Input` entry to the
+//! statement's `args` list and uses its position. Existing positions never
+//! change meaning, so every statement-level `Arg(n)` still indexes `args`.
 //!
-//! - `Arg::Sub { input }` → `Expr::arg(input.get())` — now indexes into
-//!   `load_data.inputs`
+//! ## Assignments and insert values
+//!
+//! `rewrite_stmt_insert_arg_dependencies` and
+//! `rewrite_stmt_update_arg_dependencies` resolve these expressions early,
+//! to positions in the full `load_data.inputs` list. Filters are not
+//! rewritten at this stage.
+//!
+//! ## During MIR node construction
+//!
+//! Filters keep their statement-level positions until the MIR node that
+//! carries them is built. Both rewriters resolve each `Arg(n)` through
+//! `resolve_arg`, which maps `args[n]` to the `load_data.inputs` index it
+//! reads:
+//!
+//! - `Arg::Sub { input }` → `Expr::arg(input)`
 //! - `Arg::Ref { data_load_input, batch_load_index }` →
 //!   `Expr::arg_project(data_load_input, [batch_load_index, column])`
 //!
-//! After this, assignment expressions have MIR-level arg positions. Filter
-//! expressions still have HIR-level positions.
-//!
-//! ## During MIR node construction (`rewrite_expr_for_mir`)
-//!
-//! When building MIR nodes that carry their own expressions (Guard, Project
-//! for key expressions), the expression may reference a subset of the
-//! statement's `load_data.inputs`. `rewrite_expr_for_mir` does two things:
-//!
-//! 1. Resolves each `Arg(hir_pos)` through `stmt_info.args[hir_pos]` to
-//!    find the `load_data.inputs` index and MIR node ID
-//! 2. Assigns a new compact position (0, 1, 2, ...) and rewrites the
-//!    `Arg` node in place
-//!
-//! It returns the arg types and input node IDs for constructing the MIR
-//! node. This is the same resolution as `rewrite_arg_dependencies` but
-//! builds a compact, node-specific input set rather than reusing the full
-//! `load_data.inputs` list.
+//! SQL operations take the full `load_data.inputs` list, so
+//! `rewrite_arg_dependencies` uses those positions directly. Key-value
+//! operations and in-memory filters get a compact input list:
+//! `rewrite_exprs_for_mir` assigns positions, starting at a caller-provided
+//! offset, to only the inputs the expressions read.
 //!
 //! ## At execution time
 //!
-//! Each MIR node's `to_exec()` maps its input `NodeId`s to `VarId`s. The
-//! executor loads variables by `VarId` and passes them to `eval::Func`,
-//! which resolves `Arg(n)` against the provided input slice.
+//! The executor loads each node's inputs from their `NodeId` variable slots
+//! and passes them to `eval::Func`, which resolves `Arg(n)` against the
+//! provided input slice.
 
 use std::mem;
 
-use indexmap::{IndexMap, IndexSet};
+#[cfg(test)]
+mod tests;
+
+use indexmap::IndexSet;
 use toasty_core::schema::db;
 use toasty_core::stmt::{self, visit_mut};
 
-use toasty_core::driver::operation::Pagination;
+use toasty_core::driver::{Dialect, operation::Pagination};
 
 use crate::{
     Result,
@@ -123,10 +129,41 @@ struct LoadData {
 
 type Returning = Option<stmt::Returning>;
 
+/// An expression reading input `arg`, projected into it when `projection` is set.
+fn input_arg_expr(arg: stmt::ExprArg, projection: Option<[usize; 2]>) -> stmt::Expr {
+    match projection {
+        Some(projection) => stmt::Expr::arg_project(arg, projection),
+        None => stmt::Expr::arg(arg),
+    }
+}
+
+/// What a statement-level `Arg(n)` reads, indexed by `n`.
+///
+/// Entries `0..stmt_info.args.len()` mirror the HIR args. A planning rewrite
+/// that reads a whole input directly appends an `Input` entry instead of
+/// renumbering, so an `Arg(n)` keeps its meaning until a MIR node is built.
+#[derive(Debug, Clone, Copy)]
+enum StmtArg {
+    /// `stmt_info.args[n]`
+    Hir(usize),
+
+    /// `load_data.inputs[n]`
+    Input(usize),
+}
+
 #[derive(Debug)]
 struct ReturningInfo {
     clause: Option<stmt::Returning>,
+
+    /// Nodes the returning expression reads, in reference order. For a
+    /// `Project` clause these are the other inputs of the per-row `Eval` that
+    /// evaluates it — the loaded row is not among them; the body
+    /// references it as `arg(0)` and these as `arg(1 + i)`.
     inputs: IndexSet<mir::NodeId>,
+
+    /// `Project` only: the projection references the loaded row (a column or
+    /// `count(*)`), so it must be evaluated per row of the data load.
+    reads_row: bool,
 }
 
 struct PaginationInfo {
@@ -143,6 +180,9 @@ struct PlanStatement<'a, 'b> {
     /// Planning information related ot how to load data to satisfy the statement.
     load_data: LoadData,
 
+    /// Targets of the statement-level `Arg` positions.
+    args: Vec<StmtArg>,
+
     /// True if the statement's dependencies have been tracked
     remaining_deps: Vec<hir::StmtId>,
 }
@@ -151,16 +191,21 @@ impl HirPlanner<'_> {
     pub(super) fn plan_statement(&mut self, stmt_id: hir::StmtId) -> Result<()> {
         let stmt_info = &self.hir[stmt_id];
 
-        // Check if the statement has already been planned
-        if stmt_info.load_data_statement.get().is_some() {
+        // Check if the statement has already been planned, or is currently
+        // being planned (a statement-level dependency cycle that is acyclic
+        // at the operation level — the edge anchors on a reserved data-load
+        // slot instead of recursing).
+        if stmt_info.planning.get() {
             return Ok(());
         }
+        stmt_info.planning.set(true);
 
         // First, plan independent dependency statements. These are statments
         // that must run before the current one but do not reference the current
-        // statement.
-        for &dep_stmt_id in &stmt_info.deps {
-            if self.hir[dep_stmt_id].independent {
+        // statement. Effect deps target ancestors, planned by the enclosing
+        // traversal, so they are never planned from here.
+        for (&dep_stmt_id, &kind) in &stmt_info.deps {
+            if kind == hir::DepKind::Statement && self.hir[dep_stmt_id].independent {
                 self.plan_statement(dep_stmt_id)?;
             }
         }
@@ -177,7 +222,13 @@ impl HirPlanner<'_> {
                 select_items: SelectItems::new(),
                 batch_load_args: IndexSet::new(),
             },
-            remaining_deps: stmt_info.deps.iter().cloned().collect(),
+            args: (0..stmt_info.args.len()).map(StmtArg::Hir).collect(),
+            remaining_deps: stmt_info
+                .deps
+                .iter()
+                .filter(|&(_, &kind)| kind == hir::DepKind::Statement)
+                .map(|(&stmt_id, _)| stmt_id)
+                .collect(),
         };
         planner.plan(stmt)?;
 
@@ -240,10 +291,42 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
 
         let load_data_node_id = self.plan_data_loading(stmt, &mut returning)?;
 
-        // Track the exec statement operation node.
-        self.stmt_info
-            .load_data_statement
-            .set(Some(load_data_node_id));
+        // Track the exec statement operation node. When the slot was
+        // reserved up front (this statement is the target of an effect dep),
+        // fill it with a pass-through to the node planning actually produced.
+        match self.stmt_info.load_data_statement.get() {
+            Some(reserved) => {
+                let ty = self.planner.mir[load_data_node_id].ty().clone();
+                self.planner.mir.fill(
+                    reserved,
+                    mir::Alias {
+                        input: load_data_node_id,
+                        ty,
+                    },
+                );
+            }
+            None => {
+                self.stmt_info
+                    .load_data_statement
+                    .set(Some(load_data_node_id));
+            }
+        }
+
+        // Order this statement's database operation after every statement
+        // whose effect must precede it. The target may be an ancestor still
+        // being planned; its data-load slot is reserved, so the edge resolves
+        // regardless of planning order.
+        for (&dep, &kind) in &self.stmt_info.deps {
+            if kind != hir::DepKind::Effect {
+                continue;
+            }
+
+            let anchor = self.planner.hir[dep]
+                .load_data_statement
+                .get()
+                .expect("effect dep target's data-load slot is reserved");
+            self.planner.mir[load_data_node_id].deps.insert(anchor);
+        }
 
         // Now, for each back ref, we need to project the expression to what the
         // next statement expects.
@@ -261,15 +344,27 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
 
         // Track sub-statements referenced in the returning clause as inputs, so their
         // results are available when building the return value.
+        let (inputs, reads_row) =
+            self.extract_inputs_from_returning(&mut returning, load_data_node_id);
         let returning_info = ReturningInfo {
-            inputs: self.extract_inputs_from_returning(&mut returning, load_data_node_id),
             clause: returning,
+            inputs,
+            reads_row,
         };
 
         // Plans a NestedMerge if one is needed
         let output_node_id = self.plan_output_node(load_data_node_id, returning_info);
 
         self.stmt_info.output.set(Some(output_node_id));
+
+        // Ordinary deps only target siblings and children, all planned by the
+        // time this statement's output node exists; ancestors are expressed
+        // as `effect_deps` and were anchored above.
+        debug_assert!(
+            self.remaining_deps.is_empty(),
+            "unresolved statement deps after planning: {:?}",
+            self.remaining_deps
+        );
 
         Ok(())
     }
@@ -280,8 +375,9 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
         &mut self,
         returning: &mut Returning,
         load_data_node_id: mir::NodeId,
-    ) -> IndexSet<mir::NodeId> {
+    ) -> (IndexSet<mir::NodeId>, bool) {
         let mut inputs = IndexSet::new();
+        let mut reads_row = false;
 
         let is_returning_projection = matches!(returning, Some(stmt::Returning::Project(..)));
         debug_assert!(
@@ -290,7 +386,7 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
 
         match returning {
             Some(stmt::Returning::Project(expr)) | Some(stmt::Returning::Expr(expr)) => {
-                self.rewrite_returning_inputs(
+                reads_row = self.rewrite_returning_inputs(
                     expr,
                     &mut inputs,
                     load_data_node_id,
@@ -300,12 +396,22 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
             _ => {}
         }
 
-        inputs
+        (inputs, reads_row)
     }
 
     /// Rewrite the returning clause expression so statement-level
     /// `Arg`/`Reference`/`Count`/`Project` nodes reference the MIR inputs that
     /// supply their data, collecting those inputs into `inputs`.
+    ///
+    /// A `Project` clause becomes the body of a per-row `Eval`, so its
+    /// references follow that operation's convention: the loaded row is
+    /// `arg(0)` and the collected inputs are `arg(1 + index)`. An `Expr`
+    /// clause becomes a whole-value `Eval` body, where the collected inputs
+    /// are `arg(index)` directly.
+    ///
+    /// Returns whether the expression references the loaded row (a column or
+    /// `count(*)`) — for a `Project` clause, whether it must be evaluated per
+    /// row.
     ///
     /// Walk scope-aware so that `Arg`/`Reference` nodes nested inside a
     /// `Map`/`Let` body (e.g. the via-include projection that strips the
@@ -319,7 +425,12 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
         inputs: &mut IndexSet<mir::NodeId>,
         load_data_node_id: mir::NodeId,
         is_returning_projection: bool,
-    ) {
+    ) -> bool {
+        // In a per-row `Eval` body, `arg(0)` is the row, so the other inputs
+        // start at position 1.
+        let input_offset = if is_returning_projection { 1 } else { 0 };
+        let mut reads_row = false;
+
         visit_mut::walk_expr_scoped_mut(expr, 0, |expr, scope_depth| {
             if scope_depth != 0 {
                 return true;
@@ -329,18 +440,15 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                     match &self.stmt_info.args[expr_arg.position] {
                         hir::Arg::Ref {
                             stmt_id: target_id,
+                            back_ref_column,
                             returning_input,
                             batch_load_index,
-                            target_expr_ref,
                             ..
                         } => {
-                            let target_stmt_info = &self.planner.hir[target_id];
-                            let back_ref = &target_stmt_info.back_refs[&self.stmt_id];
-
-                            // Find the column
-                            let column = back_ref.exprs.get_index_of(target_expr_ref).unwrap();
-
                             if returning_input.get().is_none() {
+                                let target_stmt_info = &self.planner.hir[target_id];
+                                let back_ref = &target_stmt_info.back_refs[&self.stmt_id];
+
                                 // Find the node providing the data for the ref
                                 let node_id = back_ref.node_id.get().unwrap();
 
@@ -350,34 +458,21 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
 
                             let index = returning_input.get().unwrap();
                             let row = batch_load_index.get().unwrap();
-                            let nesting = if self.stmt().is_insert() && is_returning_projection {
-                                1
-                            } else {
-                                0
-                            };
 
-                            *expr = stmt::Expr::project(
-                                stmt::ExprArg {
-                                    position: index,
-                                    nesting,
-                                },
-                                [row, column],
+                            *expr = stmt::Expr::arg_project(
+                                input_offset + index,
+                                [row, *back_ref_column],
                             );
                         }
                         hir::Arg::Sub {
                             stmt_id: target_id, ..
                         } => {
-                            assert!(
-                                !(self.stmt().is_insert() && is_returning_projection),
-                                "TODO"
-                            );
-
                             let target_stmt_info = &self.planner.hir[target_id];
                             let target_node_id = target_stmt_info.output.get().expect("bug");
 
                             let (index, _) = inputs.insert_full(target_node_id);
 
-                            *expr = stmt::Expr::arg(index);
+                            *expr = stmt::Expr::arg(input_offset + index);
                         }
                     }
                     false
@@ -400,8 +495,8 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                 }
                 stmt::Expr::Reference(expr_reference) if is_returning_projection => {
                     let column = self.load_data_expr_reference_position(expr_reference);
-                    let (position, _) = inputs.insert_full(load_data_node_id);
-                    *expr = stmt::Expr::arg_project(position, [column]);
+                    reads_row = true;
+                    *expr = stmt::Expr::arg_project(0, [column]);
                     false
                 }
                 stmt::Expr::Func(stmt::ExprFunc::Count(stmt::FuncCount { arg: None, .. }))
@@ -413,13 +508,15 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                         .get()
                         .unwrap()
                         .get_index_of_count_star();
-                    let (position, _) = inputs.insert_full(load_data_node_id);
-                    *expr = stmt::Expr::arg_project(position, [index]);
+                    reads_row = true;
+                    *expr = stmt::Expr::arg_project(0, [index]);
                     false
                 }
                 _ => true,
             }
         });
+
+        reads_row
     }
 
     fn load_data_expr_reference_position(&self, expr_reference: &stmt::ExprReference) -> usize {
@@ -612,8 +709,7 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                 }
                 stmt::Expr::Arg(expr_arg) => {
                     let hir::Arg::Ref {
-                        stmt_id: target_id,
-                        target_expr_ref,
+                        back_ref_column,
                         batch_load_index: batch_load_table_ref_index,
                         ..
                     } = &self.stmt_info.args[expr_arg.position]
@@ -621,14 +717,11 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                         todo!()
                     };
 
-                    let back_ref = &self.planner.hir[target_id].back_refs[&self.stmt_id];
-                    let column = back_ref.exprs.get_index_of(target_expr_ref).unwrap();
-
                     // Rewrite reference the new `FROM`.
                     *expr = stmt::Expr::column(stmt::ExprColumn {
                         nesting: 0,
                         table: batch_load_table_ref_index.get().unwrap(),
-                        column,
+                        column: *back_ref_column,
                     });
                 }
                 _ => {}
@@ -668,18 +761,13 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
             }
             stmt::Expr::Arg(expr_arg) => {
                 let hir::Arg::Ref {
-                    stmt_id: target_id,
-                    target_expr_ref,
-                    ..
+                    back_ref_column, ..
                 } = &self.stmt_info.args[expr_arg.position]
                 else {
                     todo!()
                 };
 
-                let back_ref = &self.planner.hir[target_id].back_refs[&self.stmt_id];
-                let column = back_ref.exprs.get_index_of(target_expr_ref).unwrap();
-
-                *expr = stmt::Expr::arg(column);
+                *expr = stmt::Expr::arg(*back_ref_column);
             }
             _ => {}
         });
@@ -688,11 +776,15 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
             self.load_data.batch_load_args.len() == 1,
             "TODO: handle more complicated cases"
         );
-        let input = self.load_data.batch_load_args[0];
 
         if let Some(filter) = filter {
+            // The batch is a whole input rather than one of the HIR args.
+            let position = self.args.len();
+            self.args
+                .push(StmtArg::Input(self.load_data.batch_load_args[0]));
+
             let expr = filter.take();
-            *filter = stmt::Expr::any(stmt::Expr::map(stmt::Expr::arg(input), expr));
+            *filter = stmt::Expr::any(stmt::Expr::map(stmt::Expr::arg(position), expr));
         }
     }
 
@@ -755,39 +847,49 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
         }
     }
 
-    fn rewrite_arg_dependencies(&mut self, expr: &mut stmt::Expr) {
-        visit_mut::for_each_expr_mut(expr, |expr| {
-            if let stmt::Expr::Arg(expr_arg) = expr {
-                match &self.stmt_info.args[expr_arg.position] {
-                    hir::Arg::Ref {
-                        stmt_id: target_id,
-                        target_expr_ref,
-                        data_load_input,
-                        batch_load_index,
-                        ..
-                    } => {
-                        debug_assert!(!self.load_data.inputs.is_empty(), "{:#?}", self.load_data);
-
-                        // TODO: this work seems to be duplicated in the returning as well.
-                        let back_ref = &self.planner.hir[target_id].back_refs[&self.stmt_id];
-                        let column = back_ref.exprs.get_index_of(target_expr_ref).unwrap();
-
-                        *expr = stmt::Expr::arg_project(
-                            data_load_input.get().unwrap(),
-                            [batch_load_index.get().unwrap(), column],
-                        );
-                    }
-                    hir::Arg::Sub { input, .. } => {
-                        debug_assert!(
-                            !self.load_data.inputs.is_empty(),
-                            "{:#?} | is this needed?",
-                            self.load_data
-                        );
-                        *expr = stmt::Expr::arg(input.get().unwrap());
-                    }
-                }
+    /// Rewrite statement-level args in `expr` to positions in the full
+    /// `load_data.inputs` list, for MIR nodes that take that whole list.
+    fn rewrite_arg_dependencies(&self, expr: &mut stmt::Expr) {
+        visit_mut::walk_expr_scoped_mut(expr, 0, |expr, scope_depth| {
+            if let stmt::Expr::Arg(expr_arg) = expr
+                && expr_arg.nesting == scope_depth
+            {
+                let (input, projection) = self.resolve_arg(expr_arg.position);
+                *expr = input_arg_expr(
+                    stmt::ExprArg {
+                        position: input,
+                        nesting: scope_depth,
+                    },
+                    projection,
+                );
+                // The replacement already uses data-loading positions.
+                return false;
             }
+            true
         });
+    }
+
+    /// Resolve a statement-level `Arg(position)` to the `load_data.inputs`
+    /// index it reads. A reference to a parent row also returns the
+    /// `[row, column]` projection into that input.
+    fn resolve_arg(&self, position: usize) -> (usize, Option<[usize; 2]>) {
+        let hir_position = match self.args[position] {
+            StmtArg::Input(input) => return (input, None),
+            StmtArg::Hir(hir_position) => hir_position,
+        };
+
+        match &self.stmt_info.args[hir_position] {
+            hir::Arg::Sub { input, .. } => (input.get().unwrap(), None),
+            hir::Arg::Ref {
+                back_ref_column,
+                data_load_input,
+                batch_load_index,
+                ..
+            } => (
+                data_load_input.get().unwrap(),
+                Some([batch_load_index.get().unwrap(), *back_ref_column]),
+            ),
+        }
     }
 
     // ===== Plan data loading phase =====
@@ -865,15 +967,43 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
     fn plan_insert(&mut self, mut stmt: stmt::Statement) -> Result<mir::NodeId> {
         debug_assert!(stmt.is_insert(), "stmt={stmt:#?}");
 
-        let const_returning = self.extract_insert_returning_as_const(&stmt);
+        // An upsert's output must reflect the database outcome, so constants
+        // never replace its RETURNING clause. Back-refs (e.g. an eager
+        // `belongs_to` load subquery correlating on a returned column) read
+        // the RETURNING rows: a `DO NOTHING` upsert returns no row on
+        // conflict, but a back-ref reader only executes when a row exists
+        // (it is guarded on the insert's output being non-empty).
+        let const_returning = if stmt.is_upsert() {
+            None
+        } else {
+            self.extract_insert_returning_as_const(&stmt)
+        };
 
-        if !self.load_data.select_items.is_empty() {
-            stmt.set_returning_project(stmt::Expr::record(
-                self.load_data
-                    .select_items
-                    .iter()
-                    .map(|item| item.to_expr()),
-            ));
+        let mut ty = None;
+
+        // When the values the returning clause needs were extracted as
+        // constants above, the Const node feeds them. Otherwise, ask the
+        // database to return the remaining columns when it supports that.
+        // MySQL's exact single-row auto-increment result is represented by an
+        // Insert operation without a SQL RETURNING clause.
+        if const_returning.is_none() && !self.load_data.select_items.is_empty() {
+            if self.planner.engine.capability().sql.is_some()
+                && !self.planner.engine.capability().returning_from_insert
+            {
+                self.verify_insert_returning_without_capability(&stmt)?;
+                ty = Some(
+                    self.load_data
+                        .select_items
+                        .infer_record_list_ty(&self.planner.engine.expr_cx_for(&stmt)),
+                );
+            } else {
+                stmt.set_returning_project(stmt::Expr::record(
+                    self.load_data
+                        .select_items
+                        .iter()
+                        .map(|item| item.to_expr()),
+                ));
+            }
         }
 
         let input_args: Vec<_> = self
@@ -882,7 +1012,7 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
             .iter()
             .map(|input| self.planner.mir.ty(*input).clone())
             .collect();
-        let ty = self.planner.engine.infer_ty(&stmt, &input_args[..]);
+        let ty = ty.unwrap_or_else(|| self.planner.engine.infer_ty(&stmt, &input_args[..]));
         let inputs = mem::take(&mut self.load_data.inputs);
 
         let node = if !self.planner.engine.capability().sql() && stmt.is_upsert() {
@@ -916,11 +1046,92 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
         Ok(load_data_node)
     }
 
+    /// Accepts the one exact mutation result available without SQL
+    /// `RETURNING`: MySQL's generated ID for a single-row insert.
+    fn verify_insert_returning_without_capability(&self, stmt: &stmt::Statement) -> Result<()> {
+        let insert = stmt.as_insert().expect("plan_insert requires an insert");
+        let target = insert.target.as_table_unwrap();
+
+        let exact_mysql_insert_id = self.planner.engine.capability().sql == Some(Dialect::Mysql)
+            && insert.upsert.is_none()
+            && insert
+                .source
+                .body
+                .as_values()
+                .is_some_and(|values| values.rows.len() == 1)
+            && self.load_data.select_items.len() == 1
+            && self
+                .load_data
+                .select_items
+                .iter()
+                .next()
+                .is_some_and(|item| {
+                    let SelectItem::ExprReference(expr_ref) = item else {
+                        return false;
+                    };
+                    let Some(expr_column) = expr_ref.as_expr_column() else {
+                        return false;
+                    };
+                    if expr_column.nesting != 0 || expr_column.table != 0 {
+                        return false;
+                    }
+
+                    let column_id = db::ColumnId {
+                        table: target.table,
+                        index: expr_column.column,
+                    };
+                    let column = self.planner.engine.schema.db.column(column_id);
+                    let Some(value_index) = target.columns.iter().position(|id| *id == column_id)
+                    else {
+                        return false;
+                    };
+                    let row = &insert.source.body.as_values().unwrap().rows[0];
+
+                    column.auto_increment
+                        && row
+                            .entry(value_index)
+                            .is_some_and(|entry| entry.is_expr_default())
+                });
+
+        if exact_mysql_insert_id {
+            return Ok(());
+        }
+
+        let table = self.planner.engine.schema.db.table(target.table);
+        let columns = self
+            .load_data
+            .select_items
+            .iter()
+            .map(|item| {
+                let SelectItem::ExprReference(expr_ref) = item else {
+                    return "the computed value `COUNT(*)`".to_owned();
+                };
+                let Some(column) = expr_ref.as_expr_column() else {
+                    return "a non-column value".to_owned();
+                };
+                format!("`{}.{}`", table.name, table.columns[column.column].name)
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+
+        Err(toasty_core::Error::unsupported_feature(format!(
+            "{} cannot return database-generated values from INSERT for {columns}; use \
+             caller-generated values, insert each row separately, or use a database with \
+             mutation RETURNING support",
+            self.planner.engine.capability().driver_name
+        )))
+    }
+
     // ===== SQL execution =====
 
     fn plan_data_loading_sql(&mut self, mut stmt: stmt::Statement) -> Result<mir::NodeId> {
         debug_assert!(self.planner.engine.capability().sql(), "stmt={stmt:#?}");
         debug_assert!(!stmt.is_insert(), "stmt={stmt:#?}");
+
+        // The SQL operation reads the full `load_data.inputs` list.
+        if let Some(filter) = stmt.filter_expr_mut() {
+            self.rewrite_arg_dependencies(filter);
+        }
 
         // Phase 1: Detect pagination and add ORDER BY columns to load_data
         let pagination_info = self.plan_pagination_sql(&stmt)?;
@@ -1004,10 +1215,6 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
         let stmt::Statement::Insert(insert) = stmt else {
             return None;
         };
-
-        if insert.upsert.is_some() {
-            return None;
-        }
 
         if self.load_data.select_items.is_empty() {
             return None;
@@ -1418,14 +1625,6 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
         stmt: stmt::Statement,
         ty: stmt::Type,
     ) -> Result<mir::NodeId> {
-        let input = if self.load_data.inputs.is_empty() {
-            None
-        } else if self.load_data.inputs.len() == 1 {
-            Some(self.load_data.inputs[0])
-        } else {
-            todo!("scan with multiple inputs")
-        };
-
         let cx = stmt::ExprContext::new(&*self.planner.engine.schema);
         let cx = cx.scope(&stmt);
         let stmt::ExprTarget::Table(table) = cx.target() else {
@@ -1452,12 +1651,13 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
             let f = stmt.filter_expr_unwrap();
             if f.is_true() { None } else { Some(f.clone()) }
         };
+        let (_, inputs) = self.rewrite_exprs_for_mir(row_filter.iter_mut(), 0);
         self.legalize_kv_expr(&mut row_filter);
 
         let limit = extract_pagination(&stmt);
 
         Ok(self.insert_mir_with_deps(mir::Scan {
-            input,
+            inputs,
             table: table_id,
             columns: self.load_data.select_items.extract_expr_references(),
             row_filter,
@@ -1473,36 +1673,28 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
         ty: &stmt::Type,
     ) -> mir::NodeId {
         if let Some(mut key_expr) = index_plan.key_values.take() {
-            let (args, _input_nodes) = self.rewrite_expr_for_mir(&mut key_expr);
+            let (args, input_nodes) = self.rewrite_exprs_for_mir([&mut key_expr], 0);
             let key_ty =
                 stmt::Type::list(self.planner.engine.index_key_record_ty(index_plan.index));
             let keys = eval::Func::from_stmt_typed(key_expr, args, key_ty);
-            let get_by_key_input = self.build_get_by_key_input(keys, self.index_key_ty(index_plan));
+            let get_by_key_input =
+                self.build_get_by_key_input(keys, input_nodes, self.index_key_ty(index_plan));
 
             self.build_key_operation(&stmt, index_plan, get_by_key_input, ty)
         } else {
-            let input = if self.load_data.inputs.is_empty() {
-                None
-            } else if self.load_data.inputs.len() == 1 {
-                Some(self.load_data.inputs[0])
-            } else {
-                todo!()
-            };
-
             if stmt.is_query() {
                 let limit = extract_pagination(&stmt);
                 let order = extract_query_pk_order(&stmt);
 
-                let mut row_filter = index_plan.result_filter.take();
-                self.legalize_kv_expr(&mut row_filter);
+                let (inputs, pk_filter, row_filter) = self.query_pk_filters(index_plan);
 
                 // For queries, stream all matching records with the requested columns.
                 self.insert_mir_with_deps(mir::QueryPk {
-                    input,
+                    inputs,
                     table: index_plan.table_id(),
                     index: None, // Querying primary key
                     columns: self.load_data.select_items.extract_expr_references(),
-                    pk_filter: index_plan.index_filter.take(),
+                    pk_filter,
                     row_filter,
                     ty: ty.clone(),
                     limit,
@@ -1526,15 +1718,14 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                     }));
                 }
 
-                let mut row_filter = index_plan.result_filter.take();
-                self.legalize_kv_expr(&mut row_filter);
+                let (inputs, pk_filter, row_filter) = self.query_pk_filters(index_plan);
 
                 let query_pk_node = self.insert_mir_with_deps(mir::QueryPk {
-                    input,
+                    inputs,
                     table: index_plan.table_id(),
                     index: None, // Querying primary key
                     columns,
-                    pk_filter: index_plan.index_filter.take(),
+                    pk_filter,
                     row_filter,
                     ty: index_key_ty,
                     limit: None,
@@ -1552,9 +1743,7 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
         index_plan: &mut index::IndexPlan,
         ty: &stmt::Type,
     ) -> mir::NodeId {
-        let inputs = mem::take(&mut self.load_data.inputs);
         assert!(index_plan.post_filter.is_none(), "TODO");
-        assert!(inputs.len() <= 1, "TODO: inputs={:#?}", inputs);
 
         // For queries on NON-UNIQUE indexes, use QueryPk optimization
         // Non-unique indexes are created as DynamoDB GSIs with ProjectionType::All,
@@ -1564,26 +1753,19 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
         // To support DDB's other projection types, Index will need to track projected columns, not
         // just the columns that are part of the index key.
         if stmt.is_query() && !index_plan.index.unique {
-            let input = if inputs.is_empty() {
-                None
-            } else {
-                Some(inputs[0])
-            };
-
             let limit = extract_pagination(&stmt);
             let order = extract_query_pk_order(&stmt);
 
-            let mut row_filter = index_plan.result_filter.take();
-            self.legalize_kv_expr(&mut row_filter);
+            let (inputs, pk_filter, row_filter) = self.query_pk_filters(index_plan);
 
             // Use QueryPk with index to query the secondary index and return full records
             // This eliminates the N+1 pattern of FindPkByIndex + GetByKey
             return self.insert_mir_with_deps(mir::QueryPk {
-                input,
+                inputs,
                 table: index_plan.index.on,
                 index: Some(index_plan.index.id), // Query the secondary index
                 columns: self.load_data.select_items.extract_expr_references(), // Return full records
-                pk_filter: index_plan.index_filter.take(),
+                pk_filter,
                 row_filter,
                 ty: ty.clone(), // Full record type, not just PKs
                 limit,
@@ -1596,11 +1778,14 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
         // - Unique indexes don't have full column projections in DynamoDB
         let primary_key_ty = self.table_primary_key_ty(index_plan.index.on);
 
+        let mut filter = index_plan.index_filter.take();
+        let (_, inputs) = self.rewrite_exprs_for_mir([&mut filter], 0);
+
         let get_by_key_input = self.insert_mir_with_deps(mir::FindPkByIndex {
             inputs,
             table: index_plan.index.on,
             index: index_plan.index.id,
-            filter: index_plan.index_filter.take(),
+            filter,
             ty: primary_key_ty,
         });
 
@@ -1611,7 +1796,7 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
         &mut self,
         stmt: &stmt::Statement,
         index_plan: &mut index::IndexPlan,
-    ) -> Option<stmt::Expr> {
+    ) -> Option<(eval::Func, IndexSet<mir::NodeId>)> {
         let mut post_filter = index_plan.post_filter.clone();
 
         // If fetching rows using GetByKey, some databases do not support
@@ -1633,36 +1818,38 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
             stmt
         );
 
-        // Make sure we are including columns needed to apply the post filter
-        if let Some(post_filter) = &mut post_filter {
-            visit_mut::for_each_expr_mut(post_filter, |expr| match expr {
-                stmt::Expr::Reference(expr_reference) => {
-                    let (index, _) = self
-                        .load_data
-                        .select_items
-                        .insert_full((*expr_reference).into());
-                    *expr = stmt::Expr::arg_project(0, [index]);
-                }
-                stmt::Expr::Arg(_) => todo!("expr={expr:#?}"),
-                _ => {}
-            });
-        }
+        let mut post_filter = post_filter?;
+        // Reserve arg(0) for the current row.
+        let (mut arg_tys, args) = self.rewrite_exprs_for_mir([&mut post_filter], 1);
 
-        post_filter
+        // Include columns needed to apply the post filter.
+        visit_mut::for_each_expr_mut(&mut post_filter, |expr| {
+            if let stmt::Expr::Reference(expr_reference) = expr {
+                let (index, _) = self
+                    .load_data
+                    .select_items
+                    .insert_full((*expr_reference).into());
+                *expr = stmt::Expr::arg_project(0, [index]);
+            }
+        });
+
+        let ty = self.infer_nosql_record_ty(stmt);
+        arg_tys.insert(0, ty.as_list_unwrap().clone());
+        Some((eval::Func::from_stmt(post_filter, arg_tys), args))
     }
 
     fn apply_post_filter(
         &mut self,
         mut node_id: mir::NodeId,
-        post_filter: Option<stmt::Expr>,
+        post_filter: Option<(eval::Func, IndexSet<mir::NodeId>)>,
         ty: stmt::Type,
     ) -> mir::NodeId {
         // If there is a post filter, we need to apply a filter step on the returned rows.
-        if let Some(post_filter) = post_filter {
-            let item_ty = ty.as_list_unwrap();
+        if let Some((predicate, args)) = post_filter {
             node_id = self.planner.mir.insert(mir::Filter {
                 input: node_id,
-                filter: eval::Func::from_stmt(post_filter, vec![item_ty.clone()]),
+                args,
+                predicate,
                 ty,
             });
         }
@@ -1673,22 +1860,22 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
     fn build_get_by_key_input(
         &mut self,
         keys: eval::Func,
+        input_nodes: IndexSet<mir::NodeId>,
         index_key_ty: stmt::Type,
     ) -> mir::NodeId {
         if keys.is_const() {
             let keys = keys.eval_const(&self.planner.engine.schema);
             self.insert_const(keys, index_key_ty)
         } else if keys.is_identity() {
-            debug_assert_eq!(1, self.load_data.inputs.len(), "TODO");
-            self.load_data.inputs[0]
+            debug_assert_eq!(1, input_nodes.len(), "TODO");
+            input_nodes[0]
         } else {
-            let ty = stmt::Type::list(keys.ret.clone());
-            // Gotta project
-            self.planner.mir.insert(mir::Project {
-                input: self.load_data.inputs[0],
-                projection: keys,
-                ty,
-            })
+            // The function maps the referenced inputs' whole values to the
+            // full key list, same as the `is_const`/`is_identity` cases
+            // above.
+            self.planner
+                .mir
+                .insert(mir::Eval::compute(input_nodes, keys))
         }
     }
 
@@ -1737,10 +1924,10 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                 })
             }
             stmt::Statement::Update(update_stmt) => {
-                // If there is a pre-filter, wrap the key input in a Guard
-                // node that produces an empty list when the guard is false,
-                // causing UpdateByKey to naturally no-op.
-                let guarded_input = self.apply_guard(get_by_key_input, index_plan);
+                // If there is a pre-filter, filter the key input on it: a
+                // false pre-filter drops every key, causing UpdateByKey to
+                // naturally no-op.
+                let filtered_input = self.apply_pre_filter(get_by_key_input, index_plan);
 
                 let mut filter = index_plan.result_filter.take();
                 self.legalize_kv_expr(&mut filter);
@@ -1748,7 +1935,7 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                 self.legalize_kv_expr(&mut condition);
 
                 self.insert_mir_with_deps(mir::UpdateByKey {
-                    input: guarded_input,
+                    input: filtered_input,
                     table: index_plan.table_id(),
                     // Document values in the assignments are already named:
                     // the mapping's lowering casts converted them during
@@ -1764,12 +1951,13 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
         }
     }
 
-    /// If the index plan has a pre-filter, insert a `Guard` MIR node that
-    /// wraps the given input. When the guard expression evaluates to false,
-    /// the Guard produces an empty list, causing the downstream operation to
-    /// see no keys and become a no-op. Returns the (possibly wrapped) input
-    /// node ID.
-    fn apply_guard(
+    /// If the index plan has a pre-filter, filter the key input on it: a
+    /// `Filter` over the key list whose predicate reads only its args (the
+    /// pre-filter's referenced statement outputs). When the
+    /// pre-filter is false every key is dropped, so the downstream operation
+    /// sees no keys and becomes a no-op. Returns the (possibly filtered)
+    /// input node ID.
+    fn apply_pre_filter(
         &mut self,
         input: mir::NodeId,
         index_plan: &mut index::IndexPlan,
@@ -1778,70 +1966,91 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
             return input;
         };
 
-        let (args, guard_inputs) = self.rewrite_expr_for_mir(&mut pre_filter_expr);
-        let guard = eval::Func::from_stmt(pre_filter_expr, args);
-        let ty = self.planner.mir[input].ty().clone();
+        // The predicate's `arg(0)` is the current row, so the pre-filter's
+        // inputs start at `arg(1)`.
+        let (arg_tys, args) = self.rewrite_exprs_for_mir([&mut pre_filter_expr], 1);
 
-        self.planner.mir.insert(mir::Guard {
+        let ty = self.planner.mir[input].ty().clone();
+        let mut func_args = vec![ty.as_list_unwrap().clone()];
+        func_args.extend(arg_tys);
+
+        self.planner.mir.insert(mir::Filter {
             input,
-            guard_inputs,
-            guard,
+            args,
+            predicate: eval::Func::from_stmt(pre_filter_expr, func_args),
             ty,
         })
     }
 
-    /// Rewrite a statement-level expression for use in a MIR node.
+    /// Take the index plan's key and row filters for a `QueryPk` node,
+    /// rewriting both onto one shared input list.
+    fn query_pk_filters(
+        &self,
+        index_plan: &mut index::IndexPlan,
+    ) -> (IndexSet<mir::NodeId>, stmt::Expr, Option<stmt::Expr>) {
+        let mut pk_filter = index_plan.index_filter.take();
+        let mut row_filter = index_plan.result_filter.take();
+        let (_, inputs) = self.rewrite_exprs_for_mir(
+            std::iter::once(&mut pk_filter).chain(row_filter.iter_mut()),
+            0,
+        );
+        self.legalize_kv_expr(&mut row_filter);
+        (inputs, pk_filter, row_filter)
+    }
+
+    /// Rewrite statement-level expressions for use in one MIR node.
     ///
-    /// Statement-level expressions contain `Arg(n)` where `n` is a position in
-    /// `stmt_info.args` (the HIR arg list). Each HIR arg maps to an entry in
-    /// `load_data.inputs` via `hir::Arg::Sub { input, .. }`.
+    /// MIR nodes have their own compact input lists. The expressions share
+    /// one list, and this method:
+    /// 1. Resolves each `Arg` to the `load_data.inputs` node it reads
+    /// 2. Assigns that node a compact position, starting at `arg_offset`
+    /// 3. Replaces the `Arg` with one that reads the compact position
     ///
-    /// MIR nodes have their own compact input lists. This method:
-    /// 1. Resolves each HIR arg to its `load_data.inputs` node ID
-    /// 2. Assigns a new compact position (index into the returned inputs)
-    /// 3. Rewrites the `Arg` position in the expression
+    /// Only arguments that reference the statement-level scope are rewritten.
+    /// Arguments bound by nested `Map` or `Let` expressions remain unchanged.
     ///
     /// Returns `(arg_types, input_node_ids)` for constructing the MIR node.
-    fn rewrite_expr_for_mir(
+    fn rewrite_exprs_for_mir<'e>(
         &self,
-        expr: &mut stmt::Expr,
+        exprs: impl IntoIterator<Item = &'e mut stmt::Expr>,
+        arg_offset: usize,
     ) -> (Vec<stmt::Type>, IndexSet<mir::NodeId>) {
-        let mut arg_map: IndexMap<usize, (stmt::Type, mir::NodeId)> = IndexMap::new();
+        let mut inputs = IndexSet::new();
 
-        visit_mut::for_each_expr_mut(expr, |expr| {
-            if let stmt::Expr::Arg(expr_arg) = expr {
-                let hir_pos = expr_arg.position;
-                let new_pos = match arg_map.get_index_of(&hir_pos) {
-                    Some(idx) => idx,
-                    None => {
-                        // Resolve the HIR arg to its load_data input
-                        let input_idx = match &self.stmt_info.args[hir_pos] {
-                            hir::Arg::Sub { input, .. } => input.get().unwrap(),
-                            _ => todo!("rewrite_expr_for_mir with non-Sub arg"),
-                        };
-                        let node_id = self.load_data.inputs[input_idx];
-                        let ty = self.planner.mir[node_id].ty().clone();
-                        let (idx, _) = arg_map.insert_full(hir_pos, (ty, node_id));
-                        idx
-                    }
-                };
-                expr_arg.position = new_pos;
+        let mut rewrite = |expr: &mut stmt::Expr, scope_depth| {
+            if let stmt::Expr::Arg(expr_arg) = expr
+                && expr_arg.nesting == scope_depth
+            {
+                let (input, projection) = self.resolve_arg(expr_arg.position);
+                let (position, _) = inputs.insert_full(self.load_data.inputs[input]);
+                *expr = input_arg_expr(
+                    stmt::ExprArg {
+                        position: arg_offset + position,
+                        nesting: scope_depth,
+                    },
+                    projection,
+                );
+                return false;
             }
-        });
 
-        let mut types = Vec::with_capacity(arg_map.len());
-        let mut nodes = IndexSet::with_capacity(arg_map.len());
-        for (_, (ty, node_id)) in arg_map {
-            types.push(ty);
-            nodes.insert(node_id);
+            true
+        };
+
+        for expr in exprs {
+            visit_mut::walk_expr_scoped_mut(expr, 0, &mut rewrite);
         }
-        (types, nodes)
+
+        let types = inputs
+            .iter()
+            .map(|node_id| self.planner.mir[*node_id].ty().clone())
+            .collect();
+        (types, inputs)
     }
 
     // ===== Finalization helpers =====
 
     fn process_back_ref_projections(&mut self, exec_stmt_node_id: mir::NodeId) {
-        for back_ref in self.stmt_info.back_refs.values() {
+        for (child_stmt_id, back_ref) in &self.stmt_info.back_refs {
             let projection = stmt::Expr::record(back_ref.exprs.iter().map(|expr_reference| {
                 let index = self
                     .load_data
@@ -1850,28 +2059,132 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                 stmt::Expr::arg_project(0, [index])
             }));
 
-            let arg_ty = match self.planner.mir[exec_stmt_node_id].ty() {
+            let row_ty = match self.planner.mir[exec_stmt_node_id].ty() {
                 // Lists are flattened
                 stmt::Type::List(ty) => (**ty).clone(),
                 ty => ty.clone(),
             };
 
-            let projection = eval::Func::from_stmt(projection, vec![arg_ty]);
-            let ty = stmt::Type::list(projection.ret.clone());
-
-            let project_node_id = self.planner.mir.insert(mir::Project {
-                input: exec_stmt_node_id,
-                projection,
-                ty,
-            });
+            let body = eval::Func::from_stmt(projection, vec![row_ty]);
+            let eval =
+                mir::Eval::map_over(&self.planner.mir, exec_stmt_node_id, IndexSet::new(), body);
+            let project_node_id = self.planner.mir.insert(eval);
+            let project_node_id = if self.stmt_info.stmt().is_query()
+                && let Some(predicate) =
+                    self.build_parent_only_back_ref_filter(*child_stmt_id, project_node_id)
+            {
+                self.planner.mir.insert(mir::Filter {
+                    input: project_node_id,
+                    args: IndexSet::new(),
+                    predicate,
+                    ty: self.planner.mir[project_node_id].ty().clone(),
+                })
+            } else {
+                project_node_id
+            };
             back_ref.node_id.set(Some(project_node_id));
         }
     }
 
+    /// Builds a filter over the projected parent rows passed to a child query.
+    ///
+    /// Each eligible top-level conjunct is copied from the child query and
+    /// rewritten to read fields from the projected back-reference row. This
+    /// limits a variant-scoped include to parent rows from that variant. If
+    /// every row is removed, the child receives an empty batch.
+    fn build_parent_only_back_ref_filter(
+        &self,
+        child_stmt_id: hir::StmtId,
+        project_node_id: mir::NodeId,
+    ) -> Option<eval::Func> {
+        let child_stmt = &self.planner.hir[child_stmt_id];
+        let stmt::Statement::Query(child_query) = child_stmt.stmt() else {
+            return None;
+        };
+        let stmt::ExprSet::Select(child_select) = &child_query.body else {
+            return None;
+        };
+        let child_filter = child_select.filter.expr.as_ref()?;
+        let top_level_conjuncts = match child_filter {
+            stmt::Expr::And(and) => and.operands.as_slice(),
+            expr => std::slice::from_ref(expr),
+        };
+        let predicates = top_level_conjuncts
+            .iter()
+            .filter_map(|conjunct| self.rewrite_parent_only_conjunct(child_stmt, conjunct.clone()))
+            .collect::<Vec<_>>();
+
+        if predicates.is_empty() {
+            return None;
+        }
+
+        let stmt::Type::List(row_ty) = self.planner.mir[project_node_id].ty() else {
+            return None;
+        };
+
+        Some(eval::Func::from_stmt(
+            stmt::Expr::and_from_vec(predicates),
+            vec![(**row_ty).clone()],
+        ))
+    }
+
+    /// Rewrites one child-query conjunct for a projected parent row.
+    ///
+    /// The conjunct must be evaluable in memory and reference this parent at
+    /// least once. Every statement-level argument must reference this parent;
+    /// arguments bound by nested `Map` and `Let` expressions remain local.
+    fn rewrite_parent_only_conjunct(
+        &self,
+        child_stmt: &hir::StatementInfo,
+        mut conjunct: stmt::Expr,
+    ) -> Option<stmt::Expr> {
+        if !conjunct.is_eval() {
+            return None;
+        }
+
+        let mut eligible = true;
+        let mut references_parent = false;
+
+        visit_mut::walk_expr_scoped_mut(&mut conjunct, 0, |expr, scope_depth| {
+            if !eligible {
+                return false;
+            }
+            if let stmt::Expr::Arg(arg) = expr {
+                if arg.nesting < scope_depth {
+                    return false;
+                }
+                if let Some(hir::Arg::Ref {
+                    stmt_id,
+                    back_ref_column,
+                    ..
+                }) = child_stmt.args.get(arg.position)
+                    && *stmt_id == self.stmt_id
+                    && arg.nesting == scope_depth
+                {
+                    *expr = stmt::Expr::arg_project(
+                        stmt::ExprArg {
+                            position: 0,
+                            nesting: scope_depth,
+                        },
+                        [*back_ref_column],
+                    );
+                    references_parent = true;
+                } else {
+                    eligible = false;
+                }
+                return false;
+            }
+            true
+        });
+
+        (eligible && references_parent).then_some(conjunct)
+    }
+
     fn plan_child_statements(&mut self) -> Result<()> {
-        // Plan dependent child statements
-        for &dep_stmt_id in &self.stmt_info.deps {
-            if !self.planner.hir[dep_stmt_id].independent {
+        // Plan dependent child statements. Effect deps target ancestors,
+        // planned by the enclosing traversal.
+        for (&dep_stmt_id, &kind) in &self.stmt_info.deps {
+            if kind == hir::DepKind::Statement && !self.planner.hir[dep_stmt_id].independent {
                 self.planner.plan_statement(dep_stmt_id)?;
             }
         }
@@ -1904,11 +2217,17 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
             return node_id;
         }
 
-        let returning_arg_tys = returning
-            .inputs
-            .iter()
-            .map(|input| self.planner.mir[input].ty().clone())
-            .collect();
+        let returning_arg_tys = |row_ty: Option<stmt::Type>| -> Vec<stmt::Type> {
+            row_ty
+                .into_iter()
+                .chain(
+                    returning
+                        .inputs
+                        .iter()
+                        .map(|input| self.planner.mir[input].ty().clone()),
+                )
+                .collect()
+        };
 
         // Then handle returning clause
         if let Some(clause) = returning.clause {
@@ -1922,13 +2241,10 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                             .mir
                             .insert_with_deps(mir::Const { value, ty }, [data_load_node_id])
                     } else {
-                        let eval = eval::Func::from_stmt(expr, returning_arg_tys);
+                        let body = eval::Func::from_stmt(expr, returning_arg_tys(None));
 
-                        let node_id = self.insert_mir_with_deps(mir::Eval {
-                            inputs: returning.inputs,
-                            eval,
-                            metadata: None,
-                        });
+                        let node_id =
+                            self.insert_mir_with_deps(mir::Eval::compute(returning.inputs, body));
 
                         if !self.stmt().is_query() {
                             self.planner.mir[node_id].deps.insert(data_load_node_id);
@@ -1938,28 +2254,36 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                     }
                 }
                 stmt::Returning::Project(projection) => {
-                    if let Some(position) = returning.inputs.get_index_of(&data_load_node_id) {
-                        self.insert_mir_with_deps(mir::Eval {
-                            inputs: returning.inputs,
-                            eval: eval::Func::from_stmt(
-                                stmt::Expr::map(stmt::Expr::arg(position), projection),
-                                returning_arg_tys,
-                            ),
-                            metadata: Some(position),
-                        })
+                    if returning.reads_row {
+                        let row_ty = match self.planner.mir[data_load_node_id].ty() {
+                            stmt::Type::List(ty) => (**ty).clone(),
+                            ty => panic!("per-row returning over a rowless data load; ty={ty:#?}"),
+                        };
+                        let body =
+                            eval::Func::from_stmt(projection, returning_arg_tys(Some(row_ty)));
+
+                        let eval = mir::Eval::map_over(
+                            &self.planner.mir,
+                            data_load_node_id,
+                            returning.inputs,
+                            body,
+                        );
+                        self.insert_mir_with_deps(eval)
                     } else {
-                        // TODO: figure out how to handle repeating a number of times vs. projecting results
+                        // The projection is fully constant — the constantize
+                        // pipeline substituted every value, so nothing was
+                        // requested from the database and the data load may
+                        // yield only an affected-row count. Repeat the value
+                        // once per row.
                         let projection = eval::Func::from_stmt(projection, vec![]);
                         let ty = stmt::Type::list(projection.ret.clone());
+                        let value = projection.eval_const(&self.planner.engine.schema);
 
-                        let node = mir::Project {
+                        self.insert_mir_with_deps(mir::Repeat {
                             input: data_load_node_id,
-                            projection,
+                            value,
                             ty,
-                        };
-
-                        // Plan the final projection to handle the returning clause.
-                        self.insert_mir_with_deps(node)
+                        })
                     }
                 }
                 returning => panic!("unexpected `stmt::Returning` kind; returning={returning:#?}"),
@@ -1999,7 +2323,14 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
         let node = &mut self.planner.mir[node_id];
 
         self.remaining_deps.retain(|stmt_id| {
-            if let Some(dep_id) = self.planner.hir[stmt_id].output.get() {
+            let dep_info = &self.planner.hir[stmt_id];
+
+            // A dep not yet planned (e.g. a child sub-statement planned after
+            // this statement's data loading) stays retained and attaches at a
+            // later node — ultimately the output node, by which point every
+            // dep is planned. Ancestors are never in this set; they are
+            // `effect_deps`, anchored on reserved data-load slots.
+            if let Some(dep_id) = dep_info.output.get() {
                 node.deps.insert(dep_id);
                 false
             } else {

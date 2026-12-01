@@ -6,11 +6,11 @@ use super::{
     ExprExists, ExprFunc, ExprInList, ExprInSubquery, ExprIncoming, ExprIntersects, ExprIsNull,
     ExprIsSuperset, ExprIsVariant, ExprLength, ExprLet, ExprLike, ExprList, ExprMap, ExprMatch,
     ExprNot, ExprOr, ExprProject, ExprRecord, ExprReference, ExprSet, ExprSetOp, ExprStartsWith,
-    ExprStmt, Filter, FuncCount, FuncJsonExtract, FuncLastInsertId, Include, Insert, InsertTarget,
-    Join, JoinOp, Limit, LimitCursor, LimitOffset, Node, OrderBy, OrderByExpr, Path, Projection,
-    Query, Returning, Select, Source, SourceModel, SourceTable, SourceTableId, Statement,
-    TableDerived, TableFactor, TableRef, TableWithJoins, Type, Update, UpdateTarget, Value,
-    ValueRecord, Values, With,
+    ExprStmt, ExprVariant, Filter, FuncCount, FuncJsonExtract, FuncLastInsertId, FuncUnnest,
+    Include, Insert, InsertTarget, Join, JoinOp, Limit, LimitCursor, LimitOffset, Node, OrderBy,
+    OrderByExpr, Path, Projection, Query, Returning, Select, Source, SourceModel, SourceTable,
+    SourceTableId, Statement, TableDerived, TableFactor, TableRef, TableWithJoins, Type, Update,
+    UpdateTarget, Value, ValueRecord, Values, With,
 };
 
 /// Immutable visitor trait for the statement AST.
@@ -190,6 +190,13 @@ pub trait Visit {
         visit_expr_func_last_insert_id(self, i);
     }
 
+    /// Visits a [`FuncUnnest`] node.
+    ///
+    /// The default implementation delegates to [`visit_expr_func_unnest`].
+    fn visit_expr_func_unnest(&mut self, i: &FuncUnnest) {
+        visit_expr_func_unnest(self, i);
+    }
+
     /// Visits an [`ExprInList`] node.
     ///
     /// The default implementation delegates to [`visit_expr_in_list`].
@@ -237,6 +244,13 @@ pub trait Visit {
     /// The default implementation delegates to [`visit_expr_is_variant`].
     fn visit_expr_is_variant(&mut self, i: &ExprIsVariant) {
         visit_expr_is_variant(self, i);
+    }
+
+    /// Visits an [`ExprVariant`] node.
+    ///
+    /// The default implementation delegates to [`visit_expr_variant`].
+    fn visit_expr_variant(&mut self, i: &ExprVariant) {
+        visit_expr_variant(self, i);
     }
 
     /// Visits an [`ExprLength`] node.
@@ -681,6 +695,10 @@ impl<V: Visit> Visit for &mut V {
         Visit::visit_expr_is_variant(&mut **self, i);
     }
 
+    fn visit_expr_variant(&mut self, i: &ExprVariant) {
+        Visit::visit_expr_variant(&mut **self, i);
+    }
+
     fn visit_expr_length(&mut self, i: &ExprLength) {
         Visit::visit_expr_length(&mut **self, i);
     }
@@ -950,6 +968,7 @@ where
         Expr::IsNull(expr) => v.visit_expr_is_null(expr),
         Expr::IsSuperset(expr) => v.visit_expr_is_superset(expr),
         Expr::IsVariant(expr) => v.visit_expr_is_variant(expr),
+        Expr::Variant(expr) => v.visit_expr_variant(expr),
         Expr::Length(expr) => v.visit_expr_length(expr),
         Expr::Let(expr) => v.visit_expr_let(expr),
         Expr::Like(expr) => v.visit_expr_like(expr),
@@ -1068,6 +1087,7 @@ where
         ExprFunc::Count(func) => v.visit_expr_func_count(func),
         ExprFunc::JsonExtract(func) => v.visit_expr_func_json_extract(func),
         ExprFunc::LastInsertId(func) => v.visit_expr_func_last_insert_id(func),
+        ExprFunc::Unnest(func) => v.visit_expr_func_unnest(func),
     }
 }
 
@@ -1106,6 +1126,14 @@ where
     V: Visit + ?Sized,
 {
     // FuncLastInsertId has no fields to visit
+}
+
+/// Default traversal for [`FuncUnnest`] nodes. Visits the array argument.
+pub fn visit_expr_func_unnest<V>(v: &mut V, node: &FuncUnnest)
+where
+    V: Visit + ?Sized,
+{
+    v.visit_expr(&node.arg);
 }
 
 /// Default traversal for [`ExprBetween`] nodes. Visits the expression, low, and high bounds.
@@ -1176,6 +1204,14 @@ where
     V: Visit + ?Sized,
 {
     v.visit_expr(&node.expr);
+}
+
+/// Default traversal for [`ExprVariant`] nodes. Visits the base expression.
+pub fn visit_expr_variant<V>(v: &mut V, node: &ExprVariant)
+where
+    V: Visit + ?Sized,
+{
+    v.visit_expr(&node.base);
 }
 
 /// Default traversal for [`ExprLet`] nodes. Visits bindings and body.
@@ -1439,6 +1475,7 @@ where
             }
         }
         Returning::Changed => {}
+        Returning::Star => {}
         Returning::Project(expr) => v.visit_expr(expr),
         Returning::Expr(expr) => v.visit_expr(expr),
     }
@@ -1615,6 +1652,11 @@ where
         TableRef::Cte { .. } => {}
         TableRef::Derived(table_derived) => v.visit_table_derived(table_derived),
         TableRef::Table(_) => {}
+        TableRef::RowsFrom(funcs) => {
+            for func in funcs {
+                v.visit_expr_func(func);
+            }
+        }
         TableRef::Arg(expr_arg) => v.visit_expr_arg(expr_arg),
     }
 }

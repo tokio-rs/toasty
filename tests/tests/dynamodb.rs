@@ -7,8 +7,10 @@ use aws_sdk_dynamodb::config::Credentials;
 use std::sync::{Arc, OnceLock};
 use toasty::Result;
 use toasty::models;
+use toasty_core::driver::ConnectContext;
+use toasty_core::schema::db::Migration;
 use toasty_driver_dynamodb::DynamoDb;
-use toasty_driver_integration_suite::Test;
+use toasty_driver_integration_suite::{Setup, Test};
 
 struct DynamoDbSetup {
     client: OnceLock<Client>,
@@ -69,6 +71,8 @@ impl toasty_driver_integration_suite::Setup for DynamoDbSetup {
 // Generate all driver tests (DynamoDB doesn't support auto_increment, bigdecimal, or decimal)
 toasty_driver_integration_suite::generate_driver_tests!(DynamoDbSetup::new(),
     sql: false,
+    index_or_predicate: false,
+    returning_from_insert: false,
     auto_increment: false,
     bigdecimal_implemented: false,
     decimal_arbitrary_precision: false,
@@ -87,9 +91,11 @@ toasty_driver_integration_suite::generate_driver_tests!(DynamoDbSetup::new(),
     native_macaddr8: false,
     native_array: false,
     native_enum: false,
+    insert_values_unnest: false,
     upsert_unique: false,
     upsert_branch_assignments: false,
     vec_scalar: true,
+    unique_list_index: false,
     document_collections: true,
     vec_remove: false,
     vec_pop: false,
@@ -98,6 +104,50 @@ toasty_driver_integration_suite::generate_driver_tests!(DynamoDbSetup::new(),
     test_connection_pool: false,
     transaction_lock_mode: false,
 );
+
+#[test]
+fn migrations_return_unsupported_feature() {
+    let mut test = Test::new(Arc::new(DynamoDbSetup::new()));
+    test.run(async move |t: &mut Test| -> Result<()> {
+        #[derive(Debug, toasty::Model)]
+        struct Item {
+            #[key]
+            id: uuid::Uuid,
+        }
+
+        let db = t.setup_db(models!(Item)).await;
+
+        static MIGRATIONS: toasty::migration::MigrationSet =
+            toasty::migration::MigrationSet::new(&[]);
+        let err = MIGRATIONS.apply(&db).await.unwrap_err();
+        assert!(
+            err.is_unsupported_feature(),
+            "expected UnsupportedFeature, got: {err}"
+        );
+
+        let driver = DynamoDbSetup::new().driver();
+        let mut conn = driver.connect(&ConnectContext::default()).await?;
+
+        let Err(err) = conn.applied_migrations().await else {
+            panic!("expected applied_migrations to fail");
+        };
+        assert!(
+            err.is_unsupported_feature(),
+            "expected UnsupportedFeature, got: {err}"
+        );
+
+        let err = conn
+            .apply_migration(1, "init", &Migration::new_sql(String::new()))
+            .await
+            .unwrap_err();
+        assert!(
+            err.is_unsupported_feature(),
+            "expected UnsupportedFeature, got: {err}"
+        );
+
+        Ok(())
+    });
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // DynamoDB 1 MB response boundary tests.

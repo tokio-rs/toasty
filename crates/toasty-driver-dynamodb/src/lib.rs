@@ -28,10 +28,7 @@ use toasty_core::{
         Capability, ConnectContext, Driver, ExecResponse, QueryLogConfig, log::QueryLog,
         operation::Operation,
     },
-    schema::{
-        db::{self, Column, ColumnId, Migration, Table},
-        diff,
-    },
+    schema::db::{self, Column, ColumnId, Table},
     stmt::{self, ExprContext},
 };
 
@@ -112,12 +109,6 @@ impl Driver for DynamoDb {
         let mut connection = Connection::new(self.client.clone());
         connection.query_log = cx.query_log;
         Ok(Box::new(connection))
-    }
-
-    fn generate_migration(&self, _schema_diff: &diff::Schema<'_>) -> Migration {
-        unimplemented!(
-            "DynamoDB migrations are not yet supported. DynamoDB schema changes require manual table updates through the AWS console or SDK."
-        )
     }
 
     async fn reset_db(&self) -> toasty_core::Result<()> {
@@ -213,7 +204,9 @@ impl toasty_core::driver::Connection for Connection {
     async fn applied_migrations(
         &mut self,
     ) -> Result<Vec<toasty_core::schema::db::AppliedMigration>> {
-        todo!("DynamoDB migrations are not yet implemented")
+        Err(Error::unsupported_feature(
+            "migrations are not supported by the DynamoDB driver",
+        ))
     }
 
     async fn apply_migration(
@@ -222,7 +215,9 @@ impl toasty_core::driver::Connection for Connection {
         _name: &str,
         _migration: &toasty_core::schema::db::Migration,
     ) -> Result<()> {
-        todo!("DynamoDB migrations are not yet implemented")
+        Err(Error::unsupported_feature(
+            "migrations are not supported by the DynamoDB driver",
+        ))
     }
 }
 
@@ -235,16 +230,11 @@ impl Connection {
             Operation::UpdateByKey(op) => self.exec_update_by_key(&schema.db, op).await,
             Operation::Upsert(op) => self.exec_upsert(&schema.db, op).await,
             Operation::FindPkByIndex(op) => self.exec_find_pk_by_index(schema, op).await,
-            Operation::QuerySql(op) => {
-                assert!(
-                    op.last_insert_id_hack.is_none(),
-                    "last_insert_id_hack is MySQL-specific and should not be set for DynamoDB"
-                );
-                match op.stmt {
-                    stmt::Statement::Insert(insert) => self.exec_insert(&schema.db, insert).await,
-                    _ => todo!("op={:#?}", op.stmt),
-                }
+            Operation::Insert(op) => {
+                self.exec_insert(&schema.db, op.stmt.into_insert_unwrap())
+                    .await
             }
+            Operation::QuerySql(op) => todo!("op={:#?}", op.stmt),
             Operation::Scan(op) => self.exec_scan(schema, op).await,
             Operation::RawSql(_) => Err(Error::unsupported_feature(
                 "raw SQL is only supported by SQL drivers",
@@ -252,7 +242,6 @@ impl Connection {
             Operation::Transaction(_) => Err(Error::unsupported_feature(
                 "transactions are not supported by the DynamoDB driver",
             )),
-            _ => todo!("op={op:#?}"),
         }
     }
 }
@@ -485,7 +474,11 @@ fn ddb_expression(
                 }
                 other => ddb_expression(cx, attrs, primary, other),
             };
-            format!("attribute_not_exists({inner})")
+            if expr_is_null.negated {
+                format!("attribute_exists({inner})")
+            } else {
+                format!("attribute_not_exists({inner})")
+            }
         }
         stmt::Expr::Not(expr_not) => {
             let inner = ddb_expression(cx, attrs, primary, &expr_not.expr);

@@ -38,7 +38,9 @@ toasty_driver_integration_suite::generate_driver_tests!(
     native_jsonb: false,
     native_array: false,
     native_enum: false,
+    insert_values_unnest: false,
     vec_scalar: true,
+    unique_list_index: false,
     document_collections: true,
     vec_remove: false,
     vec_pop: false,
@@ -77,6 +79,6 @@ async fn auto_i64_key_uses_sqlite_integer_storage_type() {
 
     let id = &db.schema().db.tables[0].columns[0];
 
-    assert_eq!(id.storage_ty, toasty::schema::db::Type::Integer(4));
+    assert_eq!(id.storage_ty, toasty::schema::db::Type::Integer(8));
     assert!(id.auto_increment);
 }

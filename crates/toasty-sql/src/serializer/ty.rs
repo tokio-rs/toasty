@@ -6,13 +6,22 @@ impl ToSql for &db::Type {
     fn to_sql(self, f: &mut super::Formatter<'_>) {
         match self {
             db::Type::Boolean => fmt!(f, "BOOLEAN"),
-            db::Type::Integer(1..=2) => fmt!(f, "SMALLINT"),
-            db::Type::Integer(3..=4) => fmt!(f, "INTEGER"),
-            db::Type::Integer(5..=8) => fmt!(f, "BIGINT"),
-            db::Type::Integer(_) => todo!(),
+            db::Type::Integer(size) => match f.serializer.dialect {
+                // SQLite stores every integer as a signed 64-bit value, so the
+                // declared name doesn't change storage. `INTEGER` is also the
+                // only spelling SQLite accepts for `INTEGER PRIMARY KEY`,
+                // which `AUTOINCREMENT` requires.
+                Dialect::Sqlite => fmt!(f, "INTEGER"),
+                _ => match size {
+                    1..=2 => fmt!(f, "SMALLINT"),
+                    3..=4 => fmt!(f, "INTEGER"),
+                    5..=8 => fmt!(f, "BIGINT"),
+                    _ => todo!("Unsupported integer size: {}", size),
+                },
+            },
             db::Type::UnsignedInteger(size) => {
                 match f.serializer.dialect {
-                    Dialect::Mysql => match size {
+                    Dialect::Mysql | Dialect::MariaDb => match size {
                         1 => fmt!(f, "TINYINT UNSIGNED"),
                         2 => fmt!(f, "SMALLINT UNSIGNED"),
                         3..=4 => fmt!(f, "INT UNSIGNED"),
@@ -29,7 +38,7 @@ impl ToSql for &db::Type {
                         }
                     }
                     Dialect::Sqlite => {
-                        // SQLite uses INTEGER for all integer types
+                        // Same as signed integers: SQLite has one integer type.
                         fmt!(f, "INTEGER")
                     }
                 }
@@ -43,7 +52,7 @@ impl ToSql for &db::Type {
                         fmt!(f, "DOUBLE PRECISION")
                     }
                 }
-                Dialect::Mysql => {
+                Dialect::Mysql | Dialect::MariaDb => {
                     if *size <= 4 {
                         fmt!(f, "FLOAT")
                     } else {
@@ -57,49 +66,49 @@ impl ToSql for &db::Type {
                 fmt!(
                     f,
                     match f.serializer.dialect {
-                        Dialect::Postgresql => "UUID",
+                        Dialect::Postgresql | Dialect::MariaDb => "UUID",
                         _ => todo!("Unsupported type UUID"),
                     }
                 );
             }
             db::Type::Numeric(None) => match f.serializer.dialect {
                 Dialect::Postgresql => fmt!(f, "NUMERIC"),
-                Dialect::Mysql => todo!(
+                Dialect::Mysql | Dialect::MariaDb => todo!(
                     "MySQL does not support arbitrary-precision NUMERIC; precision and scale must be specified"
                 ),
                 Dialect::Sqlite => todo!("SQLite does not support NUMERIC type"),
             },
             db::Type::Numeric(Some((precision, scale))) => match f.serializer.dialect {
                 Dialect::Postgresql => fmt!(f, "NUMERIC(" precision ", " scale ")"),
-                Dialect::Mysql => fmt!(f, "DECIMAL(" precision ", " scale ")"),
+                Dialect::Mysql | Dialect::MariaDb => fmt!(f, "DECIMAL(" precision ", " scale ")"),
                 Dialect::Sqlite => todo!("SQLite does not support NUMERIC type"),
             },
             db::Type::Binary(size) => match f.serializer.dialect {
-                Dialect::Mysql => fmt!(f, "BINARY(" size ")"),
+                Dialect::Mysql | Dialect::MariaDb => fmt!(f, "BINARY(" size ")"),
                 _ => todo!("Unsupported fixed size binary type"),
             },
             db::Type::Blob => match f.serializer.dialect {
                 Dialect::Postgresql => fmt!(f, "BYTEA"),
-                Dialect::Mysql => fmt!(f, "BLOB"),
+                Dialect::Mysql | Dialect::MariaDb => fmt!(f, "BLOB"),
                 Dialect::Sqlite => fmt!(f, "BLOB"),
             },
             db::Type::Timestamp(precision) => match f.serializer.dialect {
                 Dialect::Postgresql => fmt!(f, "TIMESTAMPTZ(" precision ")"),
-                Dialect::Mysql => fmt!(f, "TIMESTAMP(" precision ")"),
+                Dialect::Mysql | Dialect::MariaDb => fmt!(f, "TIMESTAMP(" precision ")"),
                 Dialect::Sqlite => todo!("SQLite does not support Timestamp"),
             },
             db::Type::Date => match f.serializer.dialect {
-                Dialect::Postgresql | Dialect::Mysql => fmt!(f, "DATE"),
+                Dialect::Postgresql | Dialect::Mysql | Dialect::MariaDb => fmt!(f, "DATE"),
                 Dialect::Sqlite => todo!("SQLite does not support Date"),
             },
             db::Type::Time(precision) => match f.serializer.dialect {
                 Dialect::Postgresql => fmt!(f, "TIME(" precision ")"),
-                Dialect::Mysql => fmt!(f, "TIME(" precision ")"),
+                Dialect::Mysql | Dialect::MariaDb => fmt!(f, "TIME(" precision ")"),
                 Dialect::Sqlite => todo!("SQLite does not support Time"),
             },
             db::Type::DateTime(precision) => match f.serializer.dialect {
                 Dialect::Postgresql => fmt!(f, "TIMESTAMP(" precision ")"),
-                Dialect::Mysql => fmt!(f, "DATETIME(" precision ")"),
+                Dialect::Mysql | Dialect::MariaDb => fmt!(f, "DATETIME(" precision ")"),
                 Dialect::Sqlite => todo!("SQLite does not support DateTime"),
             },
             db::Type::Cidr => match f.serializer.dialect {
@@ -128,7 +137,7 @@ impl ToSql for &db::Type {
                     fmt!(f, Ident(name));
                 }
                 // MySQL: inline ENUM('label1', 'label2', ...) column type.
-                Dialect::Mysql => {
+                Dialect::Mysql | Dialect::MariaDb => {
                     use toasty_core::stmt::Value;
 
                     f.dst.push_str("ENUM(");
@@ -149,7 +158,7 @@ impl ToSql for &db::Type {
                 // TEXT (JSON1 functions operate on either, but TEXT is the
                 // idiomatic affinity). The element type is tracked by the
                 // engine — it doesn't surface in the column DDL.
-                Dialect::Mysql => fmt!(f, "JSON"),
+                Dialect::Mysql | Dialect::MariaDb => fmt!(f, "JSON"),
                 Dialect::Sqlite => fmt!(f, "TEXT"),
             },
             db::Type::Document { binary } => match f.serializer.dialect {
@@ -157,7 +166,7 @@ impl ToSql for &db::Type {
                 // encoding (`#[document(text)]`) is not yet wired up.
                 Dialect::Postgresql if *binary => fmt!(f, "JSONB"),
                 Dialect::Postgresql => fmt!(f, "JSON"),
-                Dialect::Mysql => fmt!(f, "JSON"),
+                Dialect::Mysql | Dialect::MariaDb => fmt!(f, "JSON"),
                 Dialect::Sqlite => fmt!(f, "TEXT"),
             },
             db::Type::Json => fmt!(f, "JSON"),

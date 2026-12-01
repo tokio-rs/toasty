@@ -107,12 +107,7 @@ impl NestedMergePlanner<'_> {
         self.stack.pop();
 
         self.mir.insert_with_deps(
-            mir::NestedMerge {
-                inputs: self.inputs,
-                root,
-                hash_indexes: self.hash_indexes,
-                sort_indexes: self.sort_indexes,
-            },
+            mir::NestedMerge::new(self.inputs, root, self.hash_indexes, self.sort_indexes),
             self.deps,
         )
     }
@@ -161,12 +156,16 @@ impl NestedMergePlanner<'_> {
                     level,
                     qualification,
                     single: query.single,
+                    limit: stmt_state.per_parent_limit,
+                    offset: stmt_state.per_parent_offset,
                 }
             }
             stmt::Statement::Insert(insert) => NestedChild {
                 level,
                 qualification: MergeQualification::All,
                 single: insert.source.single,
+                limit: None,
+                offset: None,
             },
             stmt => todo!("stmt={stmt:#?}"),
         };
@@ -287,6 +286,17 @@ impl NestedMergePlanner<'_> {
                         let child_stmt_id = *child_stmt_id;
                         let child_stmt_state = &hir[child_stmt_id];
                         let child_stmt = child_stmt_state.stmt.as_deref().unwrap();
+                        if let stmt::Statement::Query(query) = child_stmt
+                            && let stmt::ExprSet::Values(values) = &query.body
+                            && values.is_empty()
+                        {
+                            *expr = if query.single {
+                                stmt::Expr::null()
+                            } else {
+                                stmt::Expr::list_from_vec(vec![])
+                            };
+                            return false;
+                        }
                         let child_returning = child_stmt.returning_unwrap();
 
                         match child_returning {

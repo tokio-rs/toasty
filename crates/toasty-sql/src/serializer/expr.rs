@@ -24,21 +24,7 @@ impl ToSql for &stmt::Expr {
                 fmt!(f, "EXISTS (" expr.subquery ")");
                 f.depth -= 1;
             }
-            stmt::Expr::Func(stmt::ExprFunc::Count(func)) => match (&func.arg, &func.filter) {
-                (None, None) => fmt!(f, "COUNT(*)"),
-                // Mysql does not support filters, so translate it to an expression
-                (None, Some(expr)) if f.serializer.is_mysql() => {
-                    fmt!(f, "COUNT(CASE WHEN " expr " THEN 1 END)")
-                }
-                (None, Some(expr)) => fmt!(f, "COUNT(*) FILTER (WHERE " expr ")"),
-                _ => todo!("func={func:#?}"),
-            },
-            stmt::Expr::Func(stmt::ExprFunc::LastInsertId(_)) => {
-                fmt!(f, "LAST_INSERT_ID()")
-            }
-            stmt::Expr::Func(stmt::ExprFunc::JsonExtract(func)) => {
-                serialize_json_extract(f, func);
-            }
+            stmt::Expr::Func(func) => func.to_sql(f),
             stmt::Expr::Project(project)
                 if let stmt::Expr::Incoming(incoming) = project.base.as_ref() =>
             {
@@ -60,7 +46,7 @@ impl ToSql for &stmt::Expr {
                 // The rhs Value::List is bound as one JSON string. MySQL's
                 // `JSON_CONTAINS(target, candidate)` matches when every
                 // element of `candidate` appears in `target`.
-                Dialect::Mysql => {
+                Dialect::Mysql | Dialect::MariaDb => {
                     fmt!(f, "JSON_CONTAINS(" e.lhs.as_ref() ", " e.rhs.as_ref() ")")
                 }
                 // SQLite has no direct superset operator; emulate via
@@ -74,7 +60,7 @@ impl ToSql for &stmt::Expr {
             },
             stmt::Expr::Intersects(e) => match f.serializer.dialect {
                 Dialect::Postgresql => fmt!(f, e.lhs.as_ref() " && " e.rhs.as_ref()),
-                Dialect::Mysql => {
+                Dialect::Mysql | Dialect::MariaDb => {
                     fmt!(f, "JSON_OVERLAPS(" e.lhs.as_ref() ", " e.rhs.as_ref() ")")
                 }
                 Dialect::Sqlite => fmt!(
@@ -86,7 +72,7 @@ impl ToSql for &stmt::Expr {
             },
             stmt::Expr::Length(e) => match f.serializer.dialect {
                 Dialect::Postgresql => fmt!(f, "cardinality(" e.expr.as_ref() ")"),
-                Dialect::Mysql => fmt!(f, "JSON_LENGTH(" e.expr.as_ref() ")"),
+                Dialect::Mysql | Dialect::MariaDb => fmt!(f, "JSON_LENGTH(" e.expr.as_ref() ")"),
                 Dialect::Sqlite => fmt!(f, "json_array_length(" e.expr.as_ref() ")"),
             },
             stmt::Expr::Ident(name) => {
@@ -110,6 +96,14 @@ impl ToSql for &stmt::Expr {
                     fmt!(f, expr.lhs " MEMBER OF (" expr.rhs ")");
                 }
                 Dialect::Mysql => unreachable!("AnyOp with non-Eq operator on MySQL: {expr:?}"),
+                // MariaDB lacks MEMBER OF. JSON_ARRAY preserves the scalar's
+                // JSON type and makes string membership case-sensitive.
+                Dialect::MariaDb if matches!(expr.op, stmt::BinaryOp::Eq) => {
+                    fmt!(f, "JSON_CONTAINS(" expr.rhs ", JSON_ARRAY(" expr.lhs "))");
+                }
+                Dialect::MariaDb => {
+                    unreachable!("AnyOp with non-Eq operator on MariaDB: {expr:?}")
+                }
                 // SQLite renders `value = ANY(col)` (i.e. `Path::contains`)
                 // as `value IN (SELECT value FROM json_each(col))`.
                 Dialect::Sqlite if matches!(expr.op, stmt::BinaryOp::Eq) => {
@@ -126,10 +120,16 @@ impl ToSql for &stmt::Expr {
                 fmt!(f, expr.lhs " " expr.op " ALL(" expr.rhs ")");
             }
             stmt::Expr::InSubquery(expr) => {
-                fmt!(f, expr.expr " IN (" expr.query ")");
+                let op = if expr.negated { " NOT IN (" } else { " IN (" };
+                fmt!(f, expr.expr op expr.query ")");
             }
             stmt::Expr::IsNull(expr) => {
-                fmt!(f, expr.expr " IS NULL");
+                let op = if expr.negated {
+                    " IS NOT NULL"
+                } else {
+                    " IS NULL"
+                };
+                fmt!(f, expr.expr op);
             }
             stmt::Expr::Like(expr) => {
                 let op = if expr.case_insensitive
@@ -167,7 +167,7 @@ impl ToSql for &stmt::Expr {
                     // column side to BINARY forces a case-sensitive byte
                     // comparison.  extract_params has escaped `%`/`_`/`!` and
                     // appended `%` to the prefix parameter.
-                    Dialect::Mysql => {
+                    Dialect::Mysql | Dialect::MariaDb => {
                         fmt!(f, "BINARY " expr.expr " LIKE " expr.prefix " ESCAPE '!'");
                     }
                 }
@@ -237,11 +237,36 @@ impl ToSql for &stmt::Expr {
                 fmt!(f, placeholder);
             }
             stmt::Expr::Default => match f.serializer.dialect {
-                Dialect::Postgresql | Dialect::Mysql => fmt!(f, "DEFAULT"),
+                Dialect::Postgresql | Dialect::Mysql | Dialect::MariaDb => fmt!(f, "DEFAULT"),
                 // SQLite does not support the DEFAULT keyword but NULL acts similarly.
                 Dialect::Sqlite => fmt!(f, "NULL"),
             },
             _ => todo!("expr={:#?}", self),
+        }
+    }
+}
+
+impl ToSql for &stmt::ExprFunc {
+    fn to_sql(self, f: &mut super::Formatter<'_>) {
+        match self {
+            stmt::ExprFunc::Count(func) => match (&func.arg, &func.filter) {
+                (None, None) => fmt!(f, "COUNT(*)"),
+                // Mysql does not support filters, so translate it to an expression
+                (None, Some(expr)) if f.serializer.is_mysql() => {
+                    fmt!(f, "COUNT(CASE WHEN " expr " THEN 1 END)")
+                }
+                (None, Some(expr)) => fmt!(f, "COUNT(*) FILTER (WHERE " expr ")"),
+                _ => todo!("func={func:#?}"),
+            },
+            stmt::ExprFunc::LastInsertId(_) => fmt!(f, "LAST_INSERT_ID()"),
+            stmt::ExprFunc::JsonExtract(func) => serialize_json_extract(f, func),
+            stmt::ExprFunc::Unnest(func) => {
+                if !matches!(f.serializer.dialect, Dialect::Postgresql) {
+                    panic!("unnest is only supported on PostgreSQL");
+                }
+
+                fmt!(f, "unnest(" func.arg ")");
+            }
         }
     }
 }
@@ -283,7 +308,7 @@ fn serialize_json_extract(f: &mut super::Formatter<'_>, func: &stmt::FuncJsonExt
                 "')"
             );
         }
-        Dialect::Mysql => serialize_mysql_json_extract(f, func),
+        Dialect::Mysql | Dialect::MariaDb => serialize_mysql_json_extract(f, func),
         Dialect::Postgresql => {
             // Descend with `->`, take the leaf as text with `->>`, then cast the
             // text to the leaf type so it compares against a bound parameter.

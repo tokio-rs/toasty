@@ -96,6 +96,7 @@
 //! | `sqlite`       | `toasty-driver-sqlite`       |
 //! | `postgresql`   | `toasty-driver-postgresql`   |
 //! | `mysql`        | `toasty-driver-mysql`        |
+//! | `mariadb`      | `toasty-driver-mysql`        |
 //! | `dynamodb`     | `toasty-driver-dynamodb`     |
 //! | `turso`        | `toasty-driver-turso`        |
 //!
@@ -140,6 +141,9 @@ pub mod migration;
 /// Model, relation, and schema inspection types.
 pub mod schema;
 pub use schema::Deferred;
+
+#[doc(hidden)]
+pub mod schema_dump;
 
 // `Page` lives in `stmt`.
 

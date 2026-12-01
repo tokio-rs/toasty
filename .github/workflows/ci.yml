@@ -12,7 +12,7 @@ env:
   RUST_BACKTRACE: 1
   # Pinned so a new Rust release cannot break CI on its own. Bumped
   # automatically by Renovate; see .github/renovate.json5.
-  RUST_STABLE_VERSION: "1.97.1"
+  RUST_STABLE_VERSION: "1.98.1"
   # The MySQL service container eats into the 16 GB runner budget, and
   # the integration test crate currently expands a lot of generated
   # code per inline test model. With 4 parallel rustc instances the
@@ -60,6 +60,25 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: cargo clippy
         run: cargo clippy --workspace --all-features
+
+  clippy-codegen:
+    name: Clippy code generation regression
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: nightly-2026-11-02
+      # The fixture denies its regression lint; nightly has unrelated warnings.
+      RUSTFLAGS: ""
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUSTUP_TOOLCHAIN }}
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Check generated field checks with Clippy
+        run: cargo clippy --locked -p toasty --test clippy_codegen
 
   check-wasm:
     needs: check
@@ -159,6 +178,8 @@ jobs:
         run: cargo test --no-default-features --features sqlite
       - name: cargo test -p toasty-driver-sqlite
         run: cargo test -p toasty-driver-sqlite
+      - name: cargo test (sqlcipher)
+        run: cargo test -p tests --features sqlite-sqlcipher --test sqlite_pragma
       - name: doc-tests
         run: cargo test -p tests --doc
 
@@ -194,6 +215,37 @@ jobs:
         run: cargo test -p toasty-driver-mysql
       - name: cargo run example against MySQL
         run: cargo run -p example-quickstart-blog --features mysql
+
+  test-mariadb:
+    needs: check
+    name: Run tests for MariaDB (${{ matrix.version }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        version: ["11.8", "12.3"]
+    services:
+      mariadb:
+        image: mariadb:${{ matrix.version }}
+        env:
+          MARIADB_ROOT_PASSWORD: toasty
+          MARIADB_USER: toasty
+          MARIADB_PASSWORD: toasty
+          MARIADB_DATABASE: toasty
+        ports:
+          - 3307:3306
+        options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 10s --health-timeout 5s --health-retries 5
+    env:
+      TOASTY_TEST_MARIADB_URL: mariadb://toasty:toasty@localhost:3307/toasty
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_STABLE_VERSION }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: cargo test
+        run: cargo test --no-default-features --features mariadb
 
   test-postgresql:
     needs: check
@@ -293,7 +345,16 @@ jobs:
         id: turso-sync
         env:
           TOASTY_TEST_TURSO_SYNC_URL: ${{ steps.turso-sync.outputs.sync-url }}
-      - run: cargo test -p toasty-driver-turso --features sync
+      - name: driver tests (sync)
+        run: cargo test -p toasty-driver-turso --features sync
+      # Sync and serverless must compose: same tests plus the combined-mode
+      # matrix, with both features enabled.
+      - name: driver tests (sync + serverless)
+        run: cargo test -p toasty-driver-turso --features sync,serverless
+      # The embedded integration suite must be unaffected by enabling every
+      # turso feature.
+      - name: embedded suite (all turso features)
+        run: cargo test -p tests --features turso,turso-sync,turso-serverless --test turso
 
   test-all-os:
     needs: check

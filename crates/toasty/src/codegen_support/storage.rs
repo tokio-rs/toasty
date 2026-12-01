@@ -53,7 +53,7 @@ pub mod tag {
 
 /// Asserts that a Rust field type can be stored as the given storage tag.
 ///
-/// Macro-generated code emits a `_check::<FieldType>()` call where `_check`
+/// Macro-generated code emits a `check::<FieldType>` reference where `check`
 /// is bounded by `CompatibleWith<Tag>`. Trait resolution happens after type
 /// alias substitution, so `type String = u32;` cannot defeat the check the
 /// way it would defeat any analysis of the raw `String` token in the macro.
@@ -222,6 +222,9 @@ mod jiff_impls {
     impl CompatibleWith<tag::VarChar> for jiff::civil::Time {}
     impl CompatibleWith<tag::Text> for jiff::civil::DateTime {}
     impl CompatibleWith<tag::VarChar> for jiff::civil::DateTime {}
+
+    impl CompatibleWith<tag::Text> for jiff::tz::TimeZone {}
+    impl CompatibleWith<tag::VarChar> for jiff::tz::TimeZone {}
 }
 
 #[cfg(feature = "net")]
