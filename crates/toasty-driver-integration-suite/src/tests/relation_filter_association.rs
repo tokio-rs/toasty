@@ -181,6 +181,90 @@ pub async fn filter_by_belongs_to_ordering(t: &mut Test) -> Result<()> {
     Ok(())
 }
 
+/// A `belongs_to` subquery filter is lifted onto the foreign key only when it
+/// is an AND of `=`/`!=` comparisons. Any other node (`LIKE`, `NOT`, `OR`)
+/// must keep the whole filter in the subquery rather than be skipped.
+#[driver_test(requires(sql))]
+pub async fn filter_by_belongs_to_unliftable_predicate(t: &mut Test) -> Result<()> {
+    #[derive(Debug, toasty::Model)]
+    struct Author {
+        #[key]
+        #[auto]
+        id: uuid::Uuid,
+
+        name: String,
+    }
+
+    #[derive(Debug, toasty::Model)]
+    struct Post {
+        #[key]
+        #[auto]
+        id: uuid::Uuid,
+
+        title: String,
+
+        #[index]
+        author_id: uuid::Uuid,
+
+        #[belongs_to]
+        author: toasty::Deferred<Author>,
+    }
+
+    let mut db = t.setup_db(models!(Author, Post)).await;
+
+    let ann = toasty::create!(Author { name: "ann" })
+        .exec(&mut db)
+        .await?;
+    let mia = toasty::create!(Author { name: "mia" })
+        .exec(&mut db)
+        .await?;
+
+    toasty::create!(Post::[
+        { title: "ann-1", author: &ann },
+        { title: "mia-1", author: &mia },
+    ])
+    .exec(&mut db)
+    .await?;
+
+    // `LIKE` next to a key equality: skipping the `LIKE` would return ann-1.
+    let posts = Post::filter(
+        Post::fields().author().in_query(Author::filter(
+            Author::fields()
+                .id()
+                .eq(ann.id)
+                .and(Author::fields().name().like("z%")),
+        )),
+    )
+    .exec(&mut db)
+    .await?;
+    assert_struct!(posts, []);
+
+    // `NOT` around a key equality: lifting the inner `=` would return ann-1.
+    let posts = Post::filter(
+        Post::fields()
+            .author()
+            .in_query(Author::filter(Author::fields().id().eq(ann.id).not())),
+    )
+    .exec(&mut db)
+    .await?;
+    assert_struct!(posts, #({ title: "mia-1" }));
+
+    // `OR` of key equalities: must not be treated as an AND.
+    let posts = Post::filter(
+        Post::fields().author().in_query(Author::filter(
+            Author::fields()
+                .id()
+                .eq(ann.id)
+                .or(Author::fields().id().eq(mia.id)),
+        )),
+    )
+    .exec(&mut db)
+    .await?;
+    assert_struct!(posts, #({ title: "ann-1" }, { title: "mia-1" }));
+
+    Ok(())
+}
+
 /// Filters through a relation field with `.like()`, e.g. finding profiles
 /// whose user's name starts with "al". `LIKE` lowers to `Expr::Like`, not
 /// `Expr::BinaryOp`, so the rewrite that turns a relation-path comparison into

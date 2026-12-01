@@ -48,7 +48,7 @@
 
 use toasty_core::{
     schema::app::{self, BelongsTo, FieldId, FieldTy, ModelId},
-    stmt::{self, Expr, ExprContext, IntoExprTarget, Visit, VisitMut},
+    stmt::{self, Expr, ExprContext, IntoExprTarget, VisitMut},
 };
 
 use super::relation_expr;
@@ -685,10 +685,10 @@ fn lift_fk_in_subquery(
 }
 
 /// BelongsTo branch: try to lift the subquery's filter into direct FK
-/// comparisons. When every foreign-key column is constrained with `=` or
-/// `!=`, return the AND of those comparisons. Otherwise, fall back to an IN
-/// subquery on the foreign-key column(s) — a tuple-form IN for composite
-/// FKs.
+/// comparisons. When the filter is an AND of `=`/`!=` comparisons that
+/// constrains every foreign-key column, return the AND of those
+/// comparisons. Otherwise, fall back to an IN subquery on the foreign-key
+/// column(s) — a tuple-form IN for composite FKs.
 ///
 /// Ordering comparisons stay in that subquery. `author.name > "M"` has no
 /// equivalent comparison on `author_id`. `author.id > 5` is left in place
@@ -716,14 +716,12 @@ fn lift_belongs_to_in_subquery(
         fail: false,
     };
 
-    lift.visit_filter(&select.filter);
+    lift.lift_filter(&select.filter);
 
     // Fall back to the IN-subquery form whenever we couldn't account for
     // every FK column with a direct equality from the filter. This covers
-    // both `fail=true` (a binary op referenced something that isn't on the
-    // FK) and the case where the filter contained no liftable binary ops at
-    // all — e.g. when it's a nested `InSubquery` that the LiftBelongsTo
-    // visitor deliberately skips (see `visit_expr_in_subquery`).
+    // both `fail=true` (the filter has a node other than an AND of `=`/`!=`
+    // on the FK) and the case where the filter is empty.
     let all_fks_matched = lift.fk_field_matches.iter().all(|m| *m);
 
     // A direct comparison discards the subquery's `LIMIT`/`OFFSET`. That is
@@ -789,17 +787,30 @@ fn lift_has_n_in_subquery(
     )
 }
 
-impl Visit for LiftBelongsTo<'_> {
-    fn visit_expr_in_subquery(&mut self, _i: &stmt::ExprInSubquery) {
-        // Stop the walk at a nested IN-subquery boundary. Field references
-        // inside resolve in the nested query's own scope, but the visitor's
-        // `cx` is scoped to the current (outer) subquery's source — recursing
-        // would misresolve inner refs as outer-model fields and produce
-        // bogus FK matches. The main LiftInSubquery walker handles the
-        // nested subquery on its own pass, with the correct scope.
+impl LiftBelongsTo<'_> {
+    fn lift_filter(&mut self, filter: &stmt::Filter) {
+        if let Some(expr) = &filter.expr {
+            self.lift_expr(expr);
+        }
     }
 
-    fn visit_expr_binary_op(&mut self, i: &stmt::ExprBinaryOp) {
+    /// Only a conjunction of `=`/`!=` comparisons can move onto the foreign
+    /// key. Any other node (`OR`, `NOT`, `LIKE`, `IS NULL`, `IN (...)`, a
+    /// nested `IN (SELECT ...)`, ...) fails the lift so the whole filter stays
+    /// in the subquery. Skipping such a node instead would drop its predicate.
+    fn lift_expr(&mut self, expr: &stmt::Expr) {
+        match expr {
+            stmt::Expr::And(and) => {
+                for operand in &and.operands {
+                    self.lift_expr(operand);
+                }
+            }
+            stmt::Expr::BinaryOp(binary_op) => self.lift_binary_op(binary_op),
+            _ => self.fail = true,
+        }
+    }
+
+    fn lift_binary_op(&mut self, i: &stmt::ExprBinaryOp) {
         match (&*i.lhs, &*i.rhs) {
             // `lift_fk_constraint` rewrites `related.key = value` (and `!=`)
             // as the same comparison on the foreign key, and rejects a field
@@ -826,9 +837,7 @@ impl Visit for LiftBelongsTo<'_> {
             }
         }
     }
-}
 
-impl LiftBelongsTo<'_> {
     fn lift_fk_constraint(&mut self, field: FieldId, op: stmt::BinaryOp, expr: &stmt::Expr) {
         for (i, fk_field) in self.belongs_to.foreign_key.fields.iter().enumerate() {
             if fk_field.target == field {
