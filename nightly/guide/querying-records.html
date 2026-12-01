@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-c4bb540b.js";
+            window.path_to_searchindex_js = "searchindex-24269aea.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-bc94c3fa.js"></script>
@@ -200,7 +200,10 @@ println!("Found: {}", user.name);
 </span><span class="boring">}</span></code></pre>
 <p>The method name matches the key field name. A model with <code>#[key] code: String</code>
 generates <code>get_by_code()</code>. Composite keys generate combined names like
-<code>get_by_student_id_and_course_id()</code>.</p>
+<code>get_by_student_id_and_course_id()</code>. Toasty generates <code>get_by_*</code> only for field
+sets that identify a single record, so a composite key gets no <code>get_by_*</code> for a
+leading subset such as <code>get_by_student_id()</code>. Use <code>filter_by_student_id()</code> to
+query every record that shares that prefix.</p>
 <blockquote>
 <p><strong>Runnable example:</strong> <a href="https://github.com/tokio-rs/toasty/tree/main/examples/quickstart-blog"><code>quickstart-blog</code></a> walks the full create → query → update → delete cycle over a <code>has_many</code>/<code>belongs_to</code> relationship.</p>
 </blockquote>

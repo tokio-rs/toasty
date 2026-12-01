@@ -1476,7 +1476,7 @@
 <a href=#1476 id=1476 data-nosnippet>1476</a>        .exec(<span class="kw-2">&amp;mut </span>db)
 <a href=#1477 id=1477 data-nosnippet>1477</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#1478 id=1478 data-nosnippet>1478</a>
-<a href=#1479 id=1479 data-nosnippet>1479</a>    <span class="kw">let </span>todo_id = Todo::get_by_user_id(<span class="kw-2">&amp;mut </span>db, user.id).<span class="kw">await</span><span class="question-mark">?</span>.id;
+<a href=#1479 id=1479 data-nosnippet>1479</a>    <span class="kw">let </span>todo_id = Todo::filter_by_user_id(user.id).get(<span class="kw-2">&amp;mut </span>db).<span class="kw">await</span><span class="question-mark">?</span>.id;
 <a href=#1480 id=1480 data-nosnippet>1480</a>
 <a href=#1481 id=1481 data-nosnippet>1481</a>    <span class="kw">let </span>todo = Todo::filter_by_id(todo_id)
 <a href=#1482 id=1482 data-nosnippet>1482</a>        .include(Todo::fields().user().profile())
@@ -1494,7 +1494,7 @@
 <a href=#1494 id=1494 data-nosnippet>1494</a>        .exec(<span class="kw-2">&amp;mut </span>db)
 <a href=#1495 id=1495 data-nosnippet>1495</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#1496 id=1496 data-nosnippet>1496</a>
-<a href=#1497 id=1497 data-nosnippet>1497</a>    <span class="kw">let </span>todo2_id = Todo::get_by_user_id(<span class="kw-2">&amp;mut </span>db, user2.id).<span class="kw">await</span><span class="question-mark">?</span>.id;
+<a href=#1497 id=1497 data-nosnippet>1497</a>    <span class="kw">let </span>todo2_id = Todo::filter_by_user_id(user2.id).get(<span class="kw-2">&amp;mut </span>db).<span class="kw">await</span><span class="question-mark">?</span>.id;
 <a href=#1498 id=1498 data-nosnippet>1498</a>
 <a href=#1499 id=1499 data-nosnippet>1499</a>    <span class="kw">let </span>todo2 = Todo::filter_by_id(todo2_id)
 <a href=#1500 id=1500 data-nosnippet>1500</a>        .include(Todo::fields().user().profile())
@@ -1521,8 +1521,8 @@
 <a href=#1521 id=1521 data-nosnippet>1521</a>        .exec(<span class="kw-2">&amp;mut </span>db)
 <a href=#1522 id=1522 data-nosnippet>1522</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#1523 id=1523 data-nosnippet>1523</a>
-<a href=#1524 id=1524 data-nosnippet>1524</a>    <span class="kw">let </span>todo_id = Todo::get_by_user_id(<span class="kw-2">&amp;mut </span>db, user.id).<span class="kw">await</span><span class="question-mark">?</span>.id;
-<a href=#1525 id=1525 data-nosnippet>1525</a>    <span class="kw">let </span>step_id = Step::get_by_todo_id(<span class="kw-2">&amp;mut </span>db, todo_id).<span class="kw">await</span><span class="question-mark">?</span>.id;
+<a href=#1524 id=1524 data-nosnippet>1524</a>    <span class="kw">let </span>todo_id = Todo::filter_by_user_id(user.id).get(<span class="kw-2">&amp;mut </span>db).<span class="kw">await</span><span class="question-mark">?</span>.id;
+<a href=#1525 id=1525 data-nosnippet>1525</a>    <span class="kw">let </span>step_id = Step::filter_by_todo_id(todo_id).get(<span class="kw-2">&amp;mut </span>db).<span class="kw">await</span><span class="question-mark">?</span>.id;
 <a href=#1526 id=1526 data-nosnippet>1526</a>
 <a href=#1527 id=1527 data-nosnippet>1527</a>    <span class="comment">// From step, preload todo and then todo's user
 <a href=#1528 id=1528 data-nosnippet>1528</a>    </span><span class="kw">let </span>step = Step::filter_by_id(step_id)
@@ -1788,7 +1788,7 @@
 <a href=#1788 id=1788 data-nosnippet>1788</a>        .exec(<span class="kw-2">&amp;mut </span>db)
 <a href=#1789 id=1789 data-nosnippet>1789</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
 <a href=#1790 id=1790 data-nosnippet>1790</a>
-<a href=#1791 id=1791 data-nosnippet>1791</a>    <span class="kw">let </span>todo_id = Todo::get_by_user_id(<span class="kw-2">&amp;mut </span>db, user.id).<span class="kw">await</span><span class="question-mark">?</span>.id;
+<a href=#1791 id=1791 data-nosnippet>1791</a>    <span class="kw">let </span>todo_id = Todo::filter_by_user_id(user.id).get(<span class="kw-2">&amp;mut </span>db).<span class="kw">await</span><span class="question-mark">?</span>.id;
 <a href=#1792 id=1792 data-nosnippet>1792</a>
 <a href=#1793 id=1793 data-nosnippet>1793</a>    <span class="kw">let </span>todo = Todo::filter_by_id(todo_id)
 <a href=#1794 id=1794 data-nosnippet>1794</a>        .include(Todo::fields().user().config())

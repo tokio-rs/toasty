@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-c4bb540b.js";
+            window.path_to_searchindex_js = "searchindex-24269aea.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-bc94c3fa.js"></script>
@@ -397,9 +397,11 @@ User::delete_by_country(&amp;mut db, "US").await?;
 <span class="boring">Ok(())
 </span><span class="boring">}
 </span><span class="boring">}</span></code></pre>
-<p>Toasty also generates a <code>get_by_*</code> method for indexed fields. It returns the
-matching record directly, but errors if no record matches or if more than one
-record matches:</p>
+<p>Toasty does not generate a <code>get_by_*</code> method for a non-unique index, because
+more than one record may match. To fetch a single record from a non-unique
+index, call <code>.first()</code> on the filter query yourself. It applies <code>LIMIT 1</code> and
+returns <code>None</code> when nothing matches; when several records match, which one you
+get is up to the database:</p>
 <pre class="playground"><code class="language-rust"><span class="boring">#![allow(unused)]
 </span><span class="boring">fn main() {
 </span><span class="boring">use toasty::Model;
@@ -413,7 +415,7 @@ record matches:</p>
 </span><span class="boring">    country: String,
 </span><span class="boring">}
 </span><span class="boring">async fn __example(mut db: toasty::Db) -&gt; toasty::Result&lt;()&gt; {
-</span>let user = User::get_by_country(&amp;mut db, "US").await?;
+</span>let user = User::filter_by_country("US").first().exec(&amp;mut db).await?;
 <span class="boring">Ok(())
 </span><span class="boring">}
 </span><span class="boring">}</span></code></pre>
@@ -604,9 +606,11 @@ may share a <code>coa_id</code> or a <code>combination_hash</code>, but not both
 duplicates an existing <code>(coa_id, combination_hash)</code> pair returns an error.</p>
 <p>Toasty generates the same prefix query methods as a composite <code>#[index(...)]</code>:
 <code>filter_by_coa_id</code>, <code>filter_by_coa_id_and_combination_hash</code>, and the matching
-<code>get_by_*</code>, <code>update_by_*</code>, and <code>delete_by_*</code> methods. It also generates
-<code>upsert_by_coa_id_and_combination_hash</code>, which requires every field in the
-unique constraint so the database can select one conflict target.</p>
+<code>update_by_*</code> and <code>delete_by_*</code> methods. Because only the full combination is
+unique, Toasty generates <code>get_by_coa_id_and_combination_hash</code> but no
+<code>get_by_coa_id</code>. It also generates <code>upsert_by_coa_id_and_combination_hash</code>,
+which requires every field in the unique constraint so the database can select
+one conflict target.</p>
 <p>DynamoDB does not support composite unique constraints. Toasty backs each unique
 index with a dedicated index table guarded by an <code>attribute_not_exists</code>
 condition, and that mechanism enforces a single column. Declaring a multi-column
@@ -640,9 +644,8 @@ individual fields inside the embedded struct instead (see
 <a href="./embedded-types.html#indexing-embedded-fields">Embedded Types — Indexing embedded fields</a>).</p>
 <h2 id="choosing-between-unique-and-index"><a class="header" href="#choosing-between-unique-and-index">Choosing between <code>#[unique]</code> and <code>#[index]</code></a></h2>
 <p>Both attributes tell Toasty that a field is a query target and generate
-<code>get_by_*</code>, <code>filter_by_*</code>, <code>update_by_*</code>, and <code>delete_by_*</code>. Only <code>#[unique]</code>
-also generates <code>upsert_by_*</code>, because an upsert conflict must identify at most
-one record.</p>
+<code>filter_by_*</code>, <code>update_by_*</code>, and <code>delete_by_*</code>. Only <code>#[unique]</code> also generates
+<code>get_by_*</code> and <code>upsert_by_*</code>, because both must identify at most one record.</p>
 <p>The difference is in the constraint they express:</p>
 <div class="table-wrapper">
 <table>
@@ -671,7 +674,6 @@ naturally repeat — country, status, category.</p>
 <tr><td><code>User::update_by_email(email)</code></td><td>Update builder for unique field</td></tr>
 <tr><td><code>User::upsert_by_email(email)</code></td><td>Create or update by unique field</td></tr>
 <tr><td><code>User::delete_by_email(&amp;mut db, email)</code></td><td>Delete by unique field</td></tr>
-<tr><td><code>User::get_by_country(&amp;mut db, country)</code></td><td>One record by indexed field</td></tr>
 <tr><td><code>User::filter_by_country(country)</code></td><td>Query builder for indexed field</td></tr>
 <tr><td><code>User::update_by_country(country)</code></td><td>Update builder for indexed field</td></tr>
 <tr><td><code>User::delete_by_country(&amp;mut db, country)</code></td><td>Delete by indexed field</td></tr>
