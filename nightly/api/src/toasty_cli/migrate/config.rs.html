@@ -50,85 +50,96 @@
 <a href=#50 id=50 data-nosnippet>50</a>    /// constructor runs too early to observe.
 <a href=#51 id=51 data-nosnippet>51</a>    </span><span class="attr">#[serde(default, skip_serializing_if = <span class="string">"Option::is_none"</span>)]
 <a href=#52 id=52 data-nosnippet>52</a>    </span><span class="kw">pub </span>table_name_prefix: <span class="prelude-ty">Option</span>&lt;String&gt;,
-<a href=#53 id=53 data-nosnippet>53</a>}
-<a href=#54 id=54 data-nosnippet>54</a>
-<a href=#55 id=55 data-nosnippet>55</a><span class="doccomment">/// Controls the prefix format used when naming generated migration files.
-<a href=#56 id=56 data-nosnippet>56</a>///
-<a href=#57 id=57 data-nosnippet>57</a>/// The prefix appears at the start of the migration file name and determines
-<a href=#58 id=58 data-nosnippet>58</a>/// the ordering of migration files on disk.
-<a href=#59 id=59 data-nosnippet>59</a>///
-<a href=#60 id=60 data-nosnippet>60</a>/// # Examples
-<a href=#61 id=61 data-nosnippet>61</a>///
-<a href=#62 id=62 data-nosnippet>62</a>/// ```
-<a href=#63 id=63 data-nosnippet>63</a>/// use toasty_cli::MigrationPrefixStyle;
-<a href=#64 id=64 data-nosnippet>64</a>///
-<a href=#65 id=65 data-nosnippet>65</a>/// // Default is sequential
-<a href=#66 id=66 data-nosnippet>66</a>/// let style = MigrationPrefixStyle::Sequential;
-<a href=#67 id=67 data-nosnippet>67</a>/// assert_eq!(style, MigrationPrefixStyle::Sequential);
-<a href=#68 id=68 data-nosnippet>68</a>/// ```
-<a href=#69 id=69 data-nosnippet>69</a></span><span class="attr">#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-<a href=#70 id=70 data-nosnippet>70</a></span><span class="kw">pub enum </span>MigrationPrefixStyle {
-<a href=#71 id=71 data-nosnippet>71</a>    <span class="doccomment">/// Sequential numbering (e.g., 0001_, 0002_, 0003_)
-<a href=#72 id=72 data-nosnippet>72</a>    </span>Sequential,
-<a href=#73 id=73 data-nosnippet>73</a>
-<a href=#74 id=74 data-nosnippet>74</a>    <span class="doccomment">/// Timestamp-based (e.g., 20240112_153045_)
-<a href=#75 id=75 data-nosnippet>75</a>    </span>Timestamp,
-<a href=#76 id=76 data-nosnippet>76</a>}
+<a href=#53 id=53 data-nosnippet>53</a>
+<a href=#54 id=54 data-nosnippet>54</a>    <span class="doccomment">/// Whether generated migrations manage native table and column comments.
+<a href=#55 id=55 data-nosnippet>55</a>    </span><span class="attr">#[serde(default)]
+<a href=#56 id=56 data-nosnippet>56</a>    </span><span class="kw">pub </span>schema_comments: bool,
+<a href=#57 id=57 data-nosnippet>57</a>}
+<a href=#58 id=58 data-nosnippet>58</a>
+<a href=#59 id=59 data-nosnippet>59</a><span class="doccomment">/// Controls the prefix format used when naming generated migration files.
+<a href=#60 id=60 data-nosnippet>60</a>///
+<a href=#61 id=61 data-nosnippet>61</a>/// The prefix appears at the start of the migration file name and determines
+<a href=#62 id=62 data-nosnippet>62</a>/// the ordering of migration files on disk.
+<a href=#63 id=63 data-nosnippet>63</a>///
+<a href=#64 id=64 data-nosnippet>64</a>/// # Examples
+<a href=#65 id=65 data-nosnippet>65</a>///
+<a href=#66 id=66 data-nosnippet>66</a>/// ```
+<a href=#67 id=67 data-nosnippet>67</a>/// use toasty_cli::MigrationPrefixStyle;
+<a href=#68 id=68 data-nosnippet>68</a>///
+<a href=#69 id=69 data-nosnippet>69</a>/// // Default is sequential
+<a href=#70 id=70 data-nosnippet>70</a>/// let style = MigrationPrefixStyle::Sequential;
+<a href=#71 id=71 data-nosnippet>71</a>/// assert_eq!(style, MigrationPrefixStyle::Sequential);
+<a href=#72 id=72 data-nosnippet>72</a>/// ```
+<a href=#73 id=73 data-nosnippet>73</a></span><span class="attr">#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+<a href=#74 id=74 data-nosnippet>74</a></span><span class="kw">pub enum </span>MigrationPrefixStyle {
+<a href=#75 id=75 data-nosnippet>75</a>    <span class="doccomment">/// Sequential numbering (e.g., 0001_, 0002_, 0003_)
+<a href=#76 id=76 data-nosnippet>76</a>    </span>Sequential,
 <a href=#77 id=77 data-nosnippet>77</a>
-<a href=#78 id=78 data-nosnippet>78</a><span class="kw">impl </span>Default <span class="kw">for </span>MigrationConfig {
-<a href=#79 id=79 data-nosnippet>79</a>    <span class="kw">fn </span>default() -&gt; <span class="self">Self </span>{
-<a href=#80 id=80 data-nosnippet>80</a>        <span class="self">Self </span>{
-<a href=#81 id=81 data-nosnippet>81</a>            path: PathBuf::from(<span class="string">"toasty"</span>),
-<a href=#82 id=82 data-nosnippet>82</a>            prefix_style: MigrationPrefixStyle::Sequential,
-<a href=#83 id=83 data-nosnippet>83</a>            flavor: <span class="prelude-val">None</span>,
-<a href=#84 id=84 data-nosnippet>84</a>            table_name_prefix: <span class="prelude-val">None</span>,
-<a href=#85 id=85 data-nosnippet>85</a>        }
-<a href=#86 id=86 data-nosnippet>86</a>    }
-<a href=#87 id=87 data-nosnippet>87</a>}
-<a href=#88 id=88 data-nosnippet>88</a>
-<a href=#89 id=89 data-nosnippet>89</a><span class="kw">impl </span>MigrationConfig {
-<a href=#90 id=90 data-nosnippet>90</a>    <span class="doccomment">/// Create a new MigrationConfig with default values
-<a href=#91 id=91 data-nosnippet>91</a>    </span><span class="kw">pub fn </span>new() -&gt; <span class="self">Self </span>{
-<a href=#92 id=92 data-nosnippet>92</a>        <span class="self">Self</span>::default()
-<a href=#93 id=93 data-nosnippet>93</a>    }
-<a href=#94 id=94 data-nosnippet>94</a>
-<a href=#95 id=95 data-nosnippet>95</a>    <span class="doccomment">/// Set the migrations path
-<a href=#96 id=96 data-nosnippet>96</a>    </span><span class="kw">pub fn </span>path(<span class="kw-2">mut </span><span class="self">self</span>, path: <span class="kw">impl </span>Into&lt;PathBuf&gt;) -&gt; <span class="self">Self </span>{
-<a href=#97 id=97 data-nosnippet>97</a>        <span class="self">self</span>.path = path.into();
-<a href=#98 id=98 data-nosnippet>98</a>        <span class="self">self
-<a href=#99 id=99 data-nosnippet>99</a>    </span>}
-<a href=#100 id=100 data-nosnippet>100</a>
-<a href=#101 id=101 data-nosnippet>101</a>    <span class="doccomment">/// Set the migration prefix style
-<a href=#102 id=102 data-nosnippet>102</a>    </span><span class="kw">pub fn </span>prefix_style(<span class="kw-2">mut </span><span class="self">self</span>, style: MigrationPrefixStyle) -&gt; <span class="self">Self </span>{
-<a href=#103 id=103 data-nosnippet>103</a>        <span class="self">self</span>.prefix_style = style;
-<a href=#104 id=104 data-nosnippet>104</a>        <span class="self">self
-<a href=#105 id=105 data-nosnippet>105</a>    </span>}
-<a href=#106 id=106 data-nosnippet>106</a>
-<a href=#107 id=107 data-nosnippet>107</a>    <span class="doccomment">/// Set the default database flavor
-<a href=#108 id=108 data-nosnippet>108</a>    </span><span class="kw">pub fn </span>flavor(<span class="kw-2">mut </span><span class="self">self</span>, flavor: Flavor) -&gt; <span class="self">Self </span>{
-<a href=#109 id=109 data-nosnippet>109</a>        <span class="self">self</span>.flavor = <span class="prelude-val">Some</span>(flavor);
-<a href=#110 id=110 data-nosnippet>110</a>        <span class="self">self
-<a href=#111 id=111 data-nosnippet>111</a>    </span>}
-<a href=#112 id=112 data-nosnippet>112</a>
-<a href=#113 id=113 data-nosnippet>113</a>    <span class="doccomment">/// Set the table name prefix the extracted schema is lowered with
-<a href=#114 id=114 data-nosnippet>114</a>    </span><span class="kw">pub fn </span>table_name_prefix(<span class="kw-2">mut </span><span class="self">self</span>, prefix: <span class="kw">impl </span>Into&lt;String&gt;) -&gt; <span class="self">Self </span>{
-<a href=#115 id=115 data-nosnippet>115</a>        <span class="self">self</span>.table_name_prefix = <span class="prelude-val">Some</span>(prefix.into());
-<a href=#116 id=116 data-nosnippet>116</a>        <span class="self">self
-<a href=#117 id=117 data-nosnippet>117</a>    </span>}
-<a href=#118 id=118 data-nosnippet>118</a>
-<a href=#119 id=119 data-nosnippet>119</a>    <span class="doccomment">/// Returns the directory of the migration files derived from `path`.
-<a href=#120 id=120 data-nosnippet>120</a>    </span><span class="kw">pub fn </span>get_migrations_dir(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; PathBuf {
-<a href=#121 id=121 data-nosnippet>121</a>        <span class="self">self</span>.path.join(<span class="string">"migrations"</span>)
-<a href=#122 id=122 data-nosnippet>122</a>    }
+<a href=#78 id=78 data-nosnippet>78</a>    <span class="doccomment">/// Timestamp-based (e.g., 20240112_153045_)
+<a href=#79 id=79 data-nosnippet>79</a>    </span>Timestamp,
+<a href=#80 id=80 data-nosnippet>80</a>}
+<a href=#81 id=81 data-nosnippet>81</a>
+<a href=#82 id=82 data-nosnippet>82</a><span class="kw">impl </span>Default <span class="kw">for </span>MigrationConfig {
+<a href=#83 id=83 data-nosnippet>83</a>    <span class="kw">fn </span>default() -&gt; <span class="self">Self </span>{
+<a href=#84 id=84 data-nosnippet>84</a>        <span class="self">Self </span>{
+<a href=#85 id=85 data-nosnippet>85</a>            path: PathBuf::from(<span class="string">"toasty"</span>),
+<a href=#86 id=86 data-nosnippet>86</a>            prefix_style: MigrationPrefixStyle::Sequential,
+<a href=#87 id=87 data-nosnippet>87</a>            flavor: <span class="prelude-val">None</span>,
+<a href=#88 id=88 data-nosnippet>88</a>            table_name_prefix: <span class="prelude-val">None</span>,
+<a href=#89 id=89 data-nosnippet>89</a>            schema_comments: <span class="bool-val">false</span>,
+<a href=#90 id=90 data-nosnippet>90</a>        }
+<a href=#91 id=91 data-nosnippet>91</a>    }
+<a href=#92 id=92 data-nosnippet>92</a>}
+<a href=#93 id=93 data-nosnippet>93</a>
+<a href=#94 id=94 data-nosnippet>94</a><span class="kw">impl </span>MigrationConfig {
+<a href=#95 id=95 data-nosnippet>95</a>    <span class="doccomment">/// Create a new MigrationConfig with default values
+<a href=#96 id=96 data-nosnippet>96</a>    </span><span class="kw">pub fn </span>new() -&gt; <span class="self">Self </span>{
+<a href=#97 id=97 data-nosnippet>97</a>        <span class="self">Self</span>::default()
+<a href=#98 id=98 data-nosnippet>98</a>    }
+<a href=#99 id=99 data-nosnippet>99</a>
+<a href=#100 id=100 data-nosnippet>100</a>    <span class="doccomment">/// Set the migrations path
+<a href=#101 id=101 data-nosnippet>101</a>    </span><span class="kw">pub fn </span>path(<span class="kw-2">mut </span><span class="self">self</span>, path: <span class="kw">impl </span>Into&lt;PathBuf&gt;) -&gt; <span class="self">Self </span>{
+<a href=#102 id=102 data-nosnippet>102</a>        <span class="self">self</span>.path = path.into();
+<a href=#103 id=103 data-nosnippet>103</a>        <span class="self">self
+<a href=#104 id=104 data-nosnippet>104</a>    </span>}
+<a href=#105 id=105 data-nosnippet>105</a>
+<a href=#106 id=106 data-nosnippet>106</a>    <span class="doccomment">/// Set the migration prefix style
+<a href=#107 id=107 data-nosnippet>107</a>    </span><span class="kw">pub fn </span>prefix_style(<span class="kw-2">mut </span><span class="self">self</span>, style: MigrationPrefixStyle) -&gt; <span class="self">Self </span>{
+<a href=#108 id=108 data-nosnippet>108</a>        <span class="self">self</span>.prefix_style = style;
+<a href=#109 id=109 data-nosnippet>109</a>        <span class="self">self
+<a href=#110 id=110 data-nosnippet>110</a>    </span>}
+<a href=#111 id=111 data-nosnippet>111</a>
+<a href=#112 id=112 data-nosnippet>112</a>    <span class="doccomment">/// Set the default database flavor
+<a href=#113 id=113 data-nosnippet>113</a>    </span><span class="kw">pub fn </span>flavor(<span class="kw-2">mut </span><span class="self">self</span>, flavor: Flavor) -&gt; <span class="self">Self </span>{
+<a href=#114 id=114 data-nosnippet>114</a>        <span class="self">self</span>.flavor = <span class="prelude-val">Some</span>(flavor);
+<a href=#115 id=115 data-nosnippet>115</a>        <span class="self">self
+<a href=#116 id=116 data-nosnippet>116</a>    </span>}
+<a href=#117 id=117 data-nosnippet>117</a>
+<a href=#118 id=118 data-nosnippet>118</a>    <span class="doccomment">/// Set the table name prefix the extracted schema is lowered with
+<a href=#119 id=119 data-nosnippet>119</a>    </span><span class="kw">pub fn </span>table_name_prefix(<span class="kw-2">mut </span><span class="self">self</span>, prefix: <span class="kw">impl </span>Into&lt;String&gt;) -&gt; <span class="self">Self </span>{
+<a href=#120 id=120 data-nosnippet>120</a>        <span class="self">self</span>.table_name_prefix = <span class="prelude-val">Some</span>(prefix.into());
+<a href=#121 id=121 data-nosnippet>121</a>        <span class="self">self
+<a href=#122 id=122 data-nosnippet>122</a>    </span>}
 <a href=#123 id=123 data-nosnippet>123</a>
-<a href=#124 id=124 data-nosnippet>124</a>    <span class="doccomment">/// Returns the directory of the snapshot files derived from `path`.
-<a href=#125 id=125 data-nosnippet>125</a>    </span><span class="kw">pub fn </span>get_snapshots_dir(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; PathBuf {
-<a href=#126 id=126 data-nosnippet>126</a>        <span class="self">self</span>.path.join(<span class="string">"snapshots"</span>)
-<a href=#127 id=127 data-nosnippet>127</a>    }
-<a href=#128 id=128 data-nosnippet>128</a>
-<a href=#129 id=129 data-nosnippet>129</a>    <span class="doccomment">/// Get the path to the history file
-<a href=#130 id=130 data-nosnippet>130</a>    </span><span class="kw">pub fn </span>get_history_file_path(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; PathBuf {
-<a href=#131 id=131 data-nosnippet>131</a>        <span class="self">self</span>.path.join(<span class="string">"history.toml"</span>)
-<a href=#132 id=132 data-nosnippet>132</a>    }
-<a href=#133 id=133 data-nosnippet>133</a>}
+<a href=#124 id=124 data-nosnippet>124</a>    <span class="doccomment">/// Configure whether generated migrations manage native schema comments.
+<a href=#125 id=125 data-nosnippet>125</a>    </span><span class="kw">pub fn </span>schema_comments(<span class="kw-2">mut </span><span class="self">self</span>, enabled: bool) -&gt; <span class="self">Self </span>{
+<a href=#126 id=126 data-nosnippet>126</a>        <span class="self">self</span>.schema_comments = enabled;
+<a href=#127 id=127 data-nosnippet>127</a>        <span class="self">self
+<a href=#128 id=128 data-nosnippet>128</a>    </span>}
+<a href=#129 id=129 data-nosnippet>129</a>
+<a href=#130 id=130 data-nosnippet>130</a>    <span class="doccomment">/// Returns the directory of the migration files derived from `path`.
+<a href=#131 id=131 data-nosnippet>131</a>    </span><span class="kw">pub fn </span>get_migrations_dir(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; PathBuf {
+<a href=#132 id=132 data-nosnippet>132</a>        <span class="self">self</span>.path.join(<span class="string">"migrations"</span>)
+<a href=#133 id=133 data-nosnippet>133</a>    }
+<a href=#134 id=134 data-nosnippet>134</a>
+<a href=#135 id=135 data-nosnippet>135</a>    <span class="doccomment">/// Returns the directory of the snapshot files derived from `path`.
+<a href=#136 id=136 data-nosnippet>136</a>    </span><span class="kw">pub fn </span>get_snapshots_dir(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; PathBuf {
+<a href=#137 id=137 data-nosnippet>137</a>        <span class="self">self</span>.path.join(<span class="string">"snapshots"</span>)
+<a href=#138 id=138 data-nosnippet>138</a>    }
+<a href=#139 id=139 data-nosnippet>139</a>
+<a href=#140 id=140 data-nosnippet>140</a>    <span class="doccomment">/// Get the path to the history file
+<a href=#141 id=141 data-nosnippet>141</a>    </span><span class="kw">pub fn </span>get_history_file_path(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; PathBuf {
+<a href=#142 id=142 data-nosnippet>142</a>        <span class="self">self</span>.path.join(<span class="string">"history.toml"</span>)
+<a href=#143 id=143 data-nosnippet>143</a>    }
+<a href=#144 id=144 data-nosnippet>144</a>}
 </code></pre></div></section></main></body></html>

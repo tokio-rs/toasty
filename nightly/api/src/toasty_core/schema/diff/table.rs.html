@@ -65,21 +65,25 @@
 <a href=#65 id=65 data-nosnippet>65</a>
 <a href=#66 id=66 data-nosnippet>66</a>            <span class="kw">let </span>columns = Column::diff(cx, <span class="kw-2">&amp;</span>previous.columns, <span class="kw-2">&amp;</span>next.columns);
 <a href=#67 id=67 data-nosnippet>67</a>            <span class="kw">let </span>indices = Index::diff(cx, <span class="kw-2">&amp;</span>previous.indices, <span class="kw-2">&amp;</span>next.indices);
-<a href=#68 id=68 data-nosnippet>68</a>            <span class="kw">if </span>previous.name != next.name || !columns.is_empty() || !indices.is_empty() {
-<a href=#69 id=69 data-nosnippet>69</a>                changes.push(<span class="self">Self</span>::Alter {
-<a href=#70 id=70 data-nosnippet>70</a>                    previous,
-<a href=#71 id=71 data-nosnippet>71</a>                    next,
-<a href=#72 id=72 data-nosnippet>72</a>                    columns,
-<a href=#73 id=73 data-nosnippet>73</a>                    indices,
-<a href=#74 id=74 data-nosnippet>74</a>                });
-<a href=#75 id=75 data-nosnippet>75</a>            }
-<a href=#76 id=76 data-nosnippet>76</a>        }
-<a href=#77 id=77 data-nosnippet>77</a>
-<a href=#78 id=78 data-nosnippet>78</a>        <span class="kw">for </span>table_id <span class="kw">in </span>create_ids {
-<a href=#79 id=79 data-nosnippet>79</a>            changes.push(<span class="self">Self</span>::Create(cx.next().table(table_id)));
+<a href=#68 id=68 data-nosnippet>68</a>            <span class="kw">if </span>previous.name != next.name
+<a href=#69 id=69 data-nosnippet>69</a>                || previous.comment != next.comment
+<a href=#70 id=70 data-nosnippet>70</a>                || !columns.is_empty()
+<a href=#71 id=71 data-nosnippet>71</a>                || !indices.is_empty()
+<a href=#72 id=72 data-nosnippet>72</a>            {
+<a href=#73 id=73 data-nosnippet>73</a>                changes.push(<span class="self">Self</span>::Alter {
+<a href=#74 id=74 data-nosnippet>74</a>                    previous,
+<a href=#75 id=75 data-nosnippet>75</a>                    next,
+<a href=#76 id=76 data-nosnippet>76</a>                    columns,
+<a href=#77 id=77 data-nosnippet>77</a>                    indices,
+<a href=#78 id=78 data-nosnippet>78</a>                });
+<a href=#79 id=79 data-nosnippet>79</a>            }
 <a href=#80 id=80 data-nosnippet>80</a>        }
 <a href=#81 id=81 data-nosnippet>81</a>
-<a href=#82 id=82 data-nosnippet>82</a>        changes
-<a href=#83 id=83 data-nosnippet>83</a>    }
-<a href=#84 id=84 data-nosnippet>84</a>}
+<a href=#82 id=82 data-nosnippet>82</a>        <span class="kw">for </span>table_id <span class="kw">in </span>create_ids {
+<a href=#83 id=83 data-nosnippet>83</a>            changes.push(<span class="self">Self</span>::Create(cx.next().table(table_id)));
+<a href=#84 id=84 data-nosnippet>84</a>        }
+<a href=#85 id=85 data-nosnippet>85</a>
+<a href=#86 id=86 data-nosnippet>86</a>        changes
+<a href=#87 id=87 data-nosnippet>87</a>    }
+<a href=#88 id=88 data-nosnippet>88</a>}
 </code></pre></div></section></main></body></html>

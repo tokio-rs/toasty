@@ -198,134 +198,263 @@
 <a href=#198 id=198 data-nosnippet>198</a>///
 <a href=#199 id=199 data-nosnippet>199</a>/// Returns the index into `added` of the chosen rename, or `None` when the
 <a href=#200 id=200 data-nosnippet>200</a>/// user confirmed the drop.
-<a href=#201 id=201 data-nosnippet>201</a></span><span class="kw">fn </span>ask_rename(prompt: String, dropped: <span class="kw-2">&amp;</span>str, added: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>str]) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;usize&gt;&gt; {
-<a href=#202 id=202 data-nosnippet>202</a>    <span class="kw">let </span><span class="kw-2">mut </span>options = <span class="macro">vec!</span>[<span class="macro">format!</span>(<span class="string">"  Drop \"{dropped}\" ✖"</span>)];
-<a href=#203 id=203 data-nosnippet>203</a>    options.extend(
-<a href=#204 id=204 data-nosnippet>204</a>        added
-<a href=#205 id=205 data-nosnippet>205</a>            .iter()
-<a href=#206 id=206 data-nosnippet>206</a>            .map(|name| <span class="macro">format!</span>(<span class="string">"  Rename \"{dropped}\" → \"{name}\""</span>)),
-<a href=#207 id=207 data-nosnippet>207</a>    );
-<a href=#208 id=208 data-nosnippet>208</a>
-<a href=#209 id=209 data-nosnippet>209</a>    <span class="kw">let </span>selection = Select::with_theme(<span class="kw-2">&amp;</span>dialoguer_theme())
-<a href=#210 id=210 data-nosnippet>210</a>        .with_prompt(prompt)
-<a href=#211 id=211 data-nosnippet>211</a>        .items(<span class="kw-2">&amp;</span>options)
-<a href=#212 id=212 data-nosnippet>212</a>        .default(<span class="number">0</span>)
-<a href=#213 id=213 data-nosnippet>213</a>        .interact()<span class="question-mark">?</span>;
+<a href=#201 id=201 data-nosnippet>201</a>/// Replaces `next`'s comments with the ones `previous` recorded.
+<a href=#202 id=202 data-nosnippet>202</a>///
+<a href=#203 id=203 data-nosnippet>203</a>/// Used when `schema_comments` is disabled: migrations then leave comments
+<a href=#204 id=204 data-nosnippet>204</a>/// alone, so declaration changes must not show up in the diff. Comments follow
+<a href=#205 id=205 data-nosnippet>205</a>/// tables and columns across renames via `rename_hints`, and anything absent
+<a href=#206 id=206 data-nosnippet>206</a>/// from `previous` gets no comment.
+<a href=#207 id=207 data-nosnippet>207</a></span><span class="kw">fn </span>carry_comments(previous: <span class="kw-2">&amp;</span>Schema, next: <span class="kw-2">&amp;mut </span>Schema, rename_hints: <span class="kw-2">&amp;</span>diff::RenameHints) {
+<a href=#208 id=208 data-nosnippet>208</a>    <span class="kw">for </span>table <span class="kw">in </span><span class="kw-2">&amp;mut </span>next.tables {
+<a href=#209 id=209 data-nosnippet>209</a>        table.comment = <span class="prelude-val">None</span>;
+<a href=#210 id=210 data-nosnippet>210</a>        <span class="kw">for </span>column <span class="kw">in </span><span class="kw-2">&amp;mut </span>table.columns {
+<a href=#211 id=211 data-nosnippet>211</a>            column.comment = <span class="prelude-val">None</span>;
+<a href=#212 id=212 data-nosnippet>212</a>        }
+<a href=#213 id=213 data-nosnippet>213</a>    }
 <a href=#214 id=214 data-nosnippet>214</a>
-<a href=#215 id=215 data-nosnippet>215</a>    <span class="prelude-val">Ok</span>(selection.checked_sub(<span class="number">1</span>))
-<a href=#216 id=216 data-nosnippet>216</a>}
-<a href=#217 id=217 data-nosnippet>217</a>
-<a href=#218 id=218 data-nosnippet>218</a><span class="kw">impl </span>GenerateCommand {
-<a href=#219 id=219 data-nosnippet>219</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>run(<span class="self">self</span>, project: <span class="kw-2">&amp;</span>Project) -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
-<a href=#220 id=220 data-nosnippet>220</a>        <span class="macro">println!</span>();
-<a href=#221 id=221 data-nosnippet>221</a>        <span class="macro">println!</span>(
-<a href=#222 id=222 data-nosnippet>222</a>            <span class="string">"  {}"</span>,
-<a href=#223 id=223 data-nosnippet>223</a>            style(<span class="string">"Generate Migration"</span>).cyan().bold().underlined()
-<a href=#224 id=224 data-nosnippet>224</a>        );
-<a href=#225 id=225 data-nosnippet>225</a>        <span class="macro">println!</span>();
-<a href=#226 id=226 data-nosnippet>226</a>
-<a href=#227 id=227 data-nosnippet>227</a>        <span class="kw">let </span>flavor = project.flavor(<span class="self">self</span>.flavor)<span class="question-mark">?</span>;
-<a href=#228 id=228 data-nosnippet>228</a>        <span class="kw">let </span>schema = extract::extract_schema(project, flavor, <span class="self">self</span>.bin.as_deref())<span class="question-mark">?</span>;
+<a href=#215 id=215 data-nosnippet>215</a>    <span class="kw">for </span>previous_table <span class="kw">in </span><span class="kw-2">&amp;</span>previous.tables {
+<a href=#216 id=216 data-nosnippet>216</a>        <span class="kw">let </span>next_table_index = rename_hints
+<a href=#217 id=217 data-nosnippet>217</a>            .get_table(previous_table.id)
+<a href=#218 id=218 data-nosnippet>218</a>            .map(|id| id.<span class="number">0</span>)
+<a href=#219 id=219 data-nosnippet>219</a>            .or_else(|| {
+<a href=#220 id=220 data-nosnippet>220</a>                next.tables
+<a href=#221 id=221 data-nosnippet>221</a>                    .iter()
+<a href=#222 id=222 data-nosnippet>222</a>                    .position(|table| table.name == previous_table.name)
+<a href=#223 id=223 data-nosnippet>223</a>            });
+<a href=#224 id=224 data-nosnippet>224</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(next_table_index) = next_table_index <span class="kw">else </span>{
+<a href=#225 id=225 data-nosnippet>225</a>            <span class="kw">continue</span>;
+<a href=#226 id=226 data-nosnippet>226</a>        };
+<a href=#227 id=227 data-nosnippet>227</a>        <span class="kw">let </span>next_table = <span class="kw-2">&amp;mut </span>next.tables[next_table_index];
+<a href=#228 id=228 data-nosnippet>228</a>        next_table.comment.clone_from(<span class="kw-2">&amp;</span>previous_table.comment);
 <a href=#229 id=229 data-nosnippet>229</a>
-<a href=#230 id=230 data-nosnippet>230</a>        <span class="kw">crate</span>::Config::create_if_missing(<span class="kw-2">&amp;</span>project.package_root)<span class="question-mark">?</span>;
-<a href=#231 id=231 data-nosnippet>231</a>
-<a href=#232 id=232 data-nosnippet>232</a>        <span class="kw">let </span>history_path = project.history_file_path();
-<a href=#233 id=233 data-nosnippet>233</a>
-<a href=#234 id=234 data-nosnippet>234</a>        fs::create_dir_all(project.migrations_dir())<span class="question-mark">?</span>;
-<a href=#235 id=235 data-nosnippet>235</a>        fs::create_dir_all(project.snapshots_dir())<span class="question-mark">?</span>;
-<a href=#236 id=236 data-nosnippet>236</a>        fs::create_dir_all(history_path.parent().unwrap())<span class="question-mark">?</span>;
-<a href=#237 id=237 data-nosnippet>237</a>
-<a href=#238 id=238 data-nosnippet>238</a>        <span class="kw">let </span><span class="kw-2">mut </span>history = History::load_or_default(<span class="kw-2">&amp;</span>history_path)<span class="question-mark">?</span>;
-<a href=#239 id=239 data-nosnippet>239</a>
-<a href=#240 id=240 data-nosnippet>240</a>        <span class="kw">let </span>previous_snapshot = history
-<a href=#241 id=241 data-nosnippet>241</a>            .entries()
-<a href=#242 id=242 data-nosnippet>242</a>            .last()
-<a href=#243 id=243 data-nosnippet>243</a>            .map(|f| Snapshot::load(project.snapshots_dir().join(<span class="kw-2">&amp;</span>f.snapshot_name)))
-<a href=#244 id=244 data-nosnippet>244</a>            .transpose()<span class="question-mark">?</span>;
-<a href=#245 id=245 data-nosnippet>245</a>        <span class="kw">let </span>previous_schema = previous_snapshot
-<a href=#246 id=246 data-nosnippet>246</a>            .map(|snapshot| snapshot.schema)
-<a href=#247 id=247 data-nosnippet>247</a>            .unwrap_or_else(Schema::default);
-<a href=#248 id=248 data-nosnippet>248</a>
-<a href=#249 id=249 data-nosnippet>249</a>        <span class="kw">let </span>rename_hints = collect_rename_hints(<span class="kw-2">&amp;</span>previous_schema, <span class="kw-2">&amp;</span>schema)<span class="question-mark">?</span>;
-<a href=#250 id=250 data-nosnippet>250</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(generated) = migration::generate(
-<a href=#251 id=251 data-nosnippet>251</a>            flavor.capability(),
-<a href=#252 id=252 data-nosnippet>252</a>            <span class="kw-2">&amp;</span>previous_schema,
-<a href=#253 id=253 data-nosnippet>253</a>            <span class="kw-2">&amp;</span>schema,
-<a href=#254 id=254 data-nosnippet>254</a>            <span class="kw-2">&amp;</span>rename_hints,
-<a href=#255 id=255 data-nosnippet>255</a>        ) <span class="kw">else </span>{
-<a href=#256 id=256 data-nosnippet>256</a>            <span class="macro">println!</span>(
-<a href=#257 id=257 data-nosnippet>257</a>                <span class="string">"  {}"</span>,
-<a href=#258 id=258 data-nosnippet>258</a>                style(<span class="string">"The current schema matches the previous snapshot. No migration needed."</span>)
-<a href=#259 id=259 data-nosnippet>259</a>                    .magenta()
-<a href=#260 id=260 data-nosnippet>260</a>                    .dim()
-<a href=#261 id=261 data-nosnippet>261</a>            );
-<a href=#262 id=262 data-nosnippet>262</a>            <span class="macro">println!</span>();
-<a href=#263 id=263 data-nosnippet>263</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(());
-<a href=#264 id=264 data-nosnippet>264</a>        };
-<a href=#265 id=265 data-nosnippet>265</a>
-<a href=#266 id=266 data-nosnippet>266</a>        <span class="kw">let </span>migration_prefix = <span class="kw">match </span>project.config.migration.prefix_style {
-<a href=#267 id=267 data-nosnippet>267</a>            <span class="kw">crate</span>::MigrationPrefixStyle::Sequential =&gt; {
-<a href=#268 id=268 data-nosnippet>268</a>                <span class="macro">format!</span>(<span class="string">"{:04}"</span>, history.next_migration_number())
-<a href=#269 id=269 data-nosnippet>269</a>            }
-<a href=#270 id=270 data-nosnippet>270</a>            <span class="kw">crate</span>::MigrationPrefixStyle::Timestamp =&gt; {
-<a href=#271 id=271 data-nosnippet>271</a>                jiff::Timestamp::now().strftime(<span class="string">"%Y%m%d_%H%M%S"</span>).to_string()
-<a href=#272 id=272 data-nosnippet>272</a>            }
-<a href=#273 id=273 data-nosnippet>273</a>        };
-<a href=#274 id=274 data-nosnippet>274</a>        <span class="kw">let </span>snapshot_name = <span class="macro">format!</span>(<span class="string">"{migration_prefix}_snapshot.toml"</span>);
-<a href=#275 id=275 data-nosnippet>275</a>        <span class="kw">let </span>snapshot_path = project.snapshots_dir().join(<span class="kw-2">&amp;</span>snapshot_name);
-<a href=#276 id=276 data-nosnippet>276</a>
-<a href=#277 id=277 data-nosnippet>277</a>        <span class="kw">let </span>migration_name = <span class="macro">format!</span>(
-<a href=#278 id=278 data-nosnippet>278</a>            <span class="string">"{}_{}.sql"</span>,
-<a href=#279 id=279 data-nosnippet>279</a>            migration_prefix,
-<a href=#280 id=280 data-nosnippet>280</a>            <span class="self">self</span>.name.as_deref().unwrap_or(<span class="string">"migration"</span>)
-<a href=#281 id=281 data-nosnippet>281</a>        );
-<a href=#282 id=282 data-nosnippet>282</a>        <span class="kw">let </span>migration_path = project.migrations_dir().join(<span class="kw-2">&amp;</span>migration_name);
-<a href=#283 id=283 data-nosnippet>283</a>
-<a href=#284 id=284 data-nosnippet>284</a>        history.add_entry(HistoryEntry {
-<a href=#285 id=285 data-nosnippet>285</a>            <span class="comment">// Some databases only supported signed 64-bit integers.
-<a href=#286 id=286 data-nosnippet>286</a>            </span>id: rand::rng().random_range(<span class="number">0</span>..i64::MAX) <span class="kw">as </span>u64,
-<a href=#287 id=287 data-nosnippet>287</a>            name: migration_name.clone(),
-<a href=#288 id=288 data-nosnippet>288</a>            snapshot_name: snapshot_name.clone(),
-<a href=#289 id=289 data-nosnippet>289</a>            checksum: <span class="prelude-val">None</span>,
-<a href=#290 id=290 data-nosnippet>290</a>        });
-<a href=#291 id=291 data-nosnippet>291</a>
-<a href=#292 id=292 data-nosnippet>292</a>        <span class="kw">let </span>snapshot = generated.snapshot.to_toml_string()<span class="question-mark">?</span>;
-<a href=#293 id=293 data-nosnippet>293</a>        <span class="kw">let </span>migration = generated.migration;
-<a href=#294 id=294 data-nosnippet>294</a>        <span class="kw">let </span>Migration::Sql(sql) = migration;
-<a href=#295 id=295 data-nosnippet>295</a>        std::fs::write(<span class="kw-2">&amp;</span>migration_path, <span class="macro">format!</span>(<span class="string">"{sql}\n"</span>))<span class="question-mark">?</span>;
-<a href=#296 id=296 data-nosnippet>296</a>        <span class="macro">println!</span>(
-<a href=#297 id=297 data-nosnippet>297</a>            <span class="string">"  {} {}"</span>,
-<a href=#298 id=298 data-nosnippet>298</a>            style(<span class="string">"✓"</span>).green().bold(),
-<a href=#299 id=299 data-nosnippet>299</a>            style(<span class="macro">format!</span>(<span class="string">"Created migration file: {}"</span>, migration_name)).dim()
-<a href=#300 id=300 data-nosnippet>300</a>        );
-<a href=#301 id=301 data-nosnippet>301</a>
-<a href=#302 id=302 data-nosnippet>302</a>        std::fs::write(<span class="kw-2">&amp;</span>snapshot_path, snapshot)<span class="question-mark">?</span>;
-<a href=#303 id=303 data-nosnippet>303</a>        <span class="macro">println!</span>(
-<a href=#304 id=304 data-nosnippet>304</a>            <span class="string">"  {} {}"</span>,
-<a href=#305 id=305 data-nosnippet>305</a>            style(<span class="string">"✓"</span>).green().bold(),
-<a href=#306 id=306 data-nosnippet>306</a>            style(<span class="macro">format!</span>(<span class="string">"Created snapshot: {}"</span>, snapshot_name)).dim()
-<a href=#307 id=307 data-nosnippet>307</a>        );
-<a href=#308 id=308 data-nosnippet>308</a>
-<a href=#309 id=309 data-nosnippet>309</a>        history.save(<span class="kw-2">&amp;</span>history_path)<span class="question-mark">?</span>;
-<a href=#310 id=310 data-nosnippet>310</a>        <span class="macro">println!</span>(
-<a href=#311 id=311 data-nosnippet>311</a>            <span class="string">"  {} {}"</span>,
-<a href=#312 id=312 data-nosnippet>312</a>            style(<span class="string">"✓"</span>).green().bold(),
-<a href=#313 id=313 data-nosnippet>313</a>            style(<span class="string">"Updated migration history"</span>).dim()
-<a href=#314 id=314 data-nosnippet>314</a>        );
-<a href=#315 id=315 data-nosnippet>315</a>
-<a href=#316 id=316 data-nosnippet>316</a>        <span class="macro">println!</span>();
-<a href=#317 id=317 data-nosnippet>317</a>        <span class="macro">println!</span>(
-<a href=#318 id=318 data-nosnippet>318</a>            <span class="string">"  {}"</span>,
-<a href=#319 id=319 data-nosnippet>319</a>            style(<span class="macro">format!</span>(
-<a href=#320 id=320 data-nosnippet>320</a>                <span class="string">"Migration '{}' generated successfully"</span>,
-<a href=#321 id=321 data-nosnippet>321</a>                migration_name
-<a href=#322 id=322 data-nosnippet>322</a>            ))
-<a href=#323 id=323 data-nosnippet>323</a>            .green()
-<a href=#324 id=324 data-nosnippet>324</a>            .bold()
-<a href=#325 id=325 data-nosnippet>325</a>        );
-<a href=#326 id=326 data-nosnippet>326</a>        <span class="macro">println!</span>();
-<a href=#327 id=327 data-nosnippet>327</a>
-<a href=#328 id=328 data-nosnippet>328</a>        <span class="prelude-val">Ok</span>(())
-<a href=#329 id=329 data-nosnippet>329</a>    }
-<a href=#330 id=330 data-nosnippet>330</a>}
+<a href=#230 id=230 data-nosnippet>230</a>        <span class="kw">for </span>previous_column <span class="kw">in </span><span class="kw-2">&amp;</span>previous_table.columns {
+<a href=#231 id=231 data-nosnippet>231</a>            <span class="kw">let </span>next_column_index = rename_hints
+<a href=#232 id=232 data-nosnippet>232</a>                .get_column(previous_column.id)
+<a href=#233 id=233 data-nosnippet>233</a>                .filter(|id| id.table == next_table.id)
+<a href=#234 id=234 data-nosnippet>234</a>                .map(|id| id.index)
+<a href=#235 id=235 data-nosnippet>235</a>                .or_else(|| {
+<a href=#236 id=236 data-nosnippet>236</a>                    next_table
+<a href=#237 id=237 data-nosnippet>237</a>                        .columns
+<a href=#238 id=238 data-nosnippet>238</a>                        .iter()
+<a href=#239 id=239 data-nosnippet>239</a>                        .position(|column| column.name == previous_column.name)
+<a href=#240 id=240 data-nosnippet>240</a>                });
+<a href=#241 id=241 data-nosnippet>241</a>            <span class="kw">if let </span><span class="prelude-val">Some</span>(next_column_index) = next_column_index {
+<a href=#242 id=242 data-nosnippet>242</a>                next_table.columns[next_column_index]
+<a href=#243 id=243 data-nosnippet>243</a>                    .comment
+<a href=#244 id=244 data-nosnippet>244</a>                    .clone_from(<span class="kw-2">&amp;</span>previous_column.comment);
+<a href=#245 id=245 data-nosnippet>245</a>            }
+<a href=#246 id=246 data-nosnippet>246</a>        }
+<a href=#247 id=247 data-nosnippet>247</a>    }
+<a href=#248 id=248 data-nosnippet>248</a>}
+<a href=#249 id=249 data-nosnippet>249</a>
+<a href=#250 id=250 data-nosnippet>250</a><span class="kw">fn </span>ask_rename(prompt: String, dropped: <span class="kw-2">&amp;</span>str, added: <span class="kw-2">&amp;</span>[<span class="kw-2">&amp;</span>str]) -&gt; <span class="prelude-ty">Result</span>&lt;<span class="prelude-ty">Option</span>&lt;usize&gt;&gt; {
+<a href=#251 id=251 data-nosnippet>251</a>    <span class="kw">let </span><span class="kw-2">mut </span>options = <span class="macro">vec!</span>[<span class="macro">format!</span>(<span class="string">"  Drop \"{dropped}\" ✖"</span>)];
+<a href=#252 id=252 data-nosnippet>252</a>    options.extend(
+<a href=#253 id=253 data-nosnippet>253</a>        added
+<a href=#254 id=254 data-nosnippet>254</a>            .iter()
+<a href=#255 id=255 data-nosnippet>255</a>            .map(|name| <span class="macro">format!</span>(<span class="string">"  Rename \"{dropped}\" → \"{name}\""</span>)),
+<a href=#256 id=256 data-nosnippet>256</a>    );
+<a href=#257 id=257 data-nosnippet>257</a>
+<a href=#258 id=258 data-nosnippet>258</a>    <span class="kw">let </span>selection = Select::with_theme(<span class="kw-2">&amp;</span>dialoguer_theme())
+<a href=#259 id=259 data-nosnippet>259</a>        .with_prompt(prompt)
+<a href=#260 id=260 data-nosnippet>260</a>        .items(<span class="kw-2">&amp;</span>options)
+<a href=#261 id=261 data-nosnippet>261</a>        .default(<span class="number">0</span>)
+<a href=#262 id=262 data-nosnippet>262</a>        .interact()<span class="question-mark">?</span>;
+<a href=#263 id=263 data-nosnippet>263</a>
+<a href=#264 id=264 data-nosnippet>264</a>    <span class="prelude-val">Ok</span>(selection.checked_sub(<span class="number">1</span>))
+<a href=#265 id=265 data-nosnippet>265</a>}
+<a href=#266 id=266 data-nosnippet>266</a>
+<a href=#267 id=267 data-nosnippet>267</a><span class="kw">impl </span>GenerateCommand {
+<a href=#268 id=268 data-nosnippet>268</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>run(<span class="self">self</span>, project: <span class="kw-2">&amp;</span>Project) -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
+<a href=#269 id=269 data-nosnippet>269</a>        <span class="macro">println!</span>();
+<a href=#270 id=270 data-nosnippet>270</a>        <span class="macro">println!</span>(
+<a href=#271 id=271 data-nosnippet>271</a>            <span class="string">"  {}"</span>,
+<a href=#272 id=272 data-nosnippet>272</a>            style(<span class="string">"Generate Migration"</span>).cyan().bold().underlined()
+<a href=#273 id=273 data-nosnippet>273</a>        );
+<a href=#274 id=274 data-nosnippet>274</a>        <span class="macro">println!</span>();
+<a href=#275 id=275 data-nosnippet>275</a>
+<a href=#276 id=276 data-nosnippet>276</a>        <span class="kw">let </span>flavor = project.flavor(<span class="self">self</span>.flavor)<span class="question-mark">?</span>;
+<a href=#277 id=277 data-nosnippet>277</a>        <span class="kw">let </span><span class="kw-2">mut </span>schema = extract::extract_schema(project, flavor, <span class="self">self</span>.bin.as_deref())<span class="question-mark">?</span>;
+<a href=#278 id=278 data-nosnippet>278</a>
+<a href=#279 id=279 data-nosnippet>279</a>        <span class="kw">crate</span>::Config::create_if_missing(<span class="kw-2">&amp;</span>project.package_root)<span class="question-mark">?</span>;
+<a href=#280 id=280 data-nosnippet>280</a>
+<a href=#281 id=281 data-nosnippet>281</a>        <span class="kw">let </span>history_path = project.history_file_path();
+<a href=#282 id=282 data-nosnippet>282</a>
+<a href=#283 id=283 data-nosnippet>283</a>        fs::create_dir_all(project.migrations_dir())<span class="question-mark">?</span>;
+<a href=#284 id=284 data-nosnippet>284</a>        fs::create_dir_all(project.snapshots_dir())<span class="question-mark">?</span>;
+<a href=#285 id=285 data-nosnippet>285</a>        fs::create_dir_all(history_path.parent().unwrap())<span class="question-mark">?</span>;
+<a href=#286 id=286 data-nosnippet>286</a>
+<a href=#287 id=287 data-nosnippet>287</a>        <span class="kw">let </span><span class="kw-2">mut </span>history = History::load_or_default(<span class="kw-2">&amp;</span>history_path)<span class="question-mark">?</span>;
+<a href=#288 id=288 data-nosnippet>288</a>
+<a href=#289 id=289 data-nosnippet>289</a>        <span class="kw">let </span>previous_snapshot = history
+<a href=#290 id=290 data-nosnippet>290</a>            .entries()
+<a href=#291 id=291 data-nosnippet>291</a>            .last()
+<a href=#292 id=292 data-nosnippet>292</a>            .map(|f| Snapshot::load(project.snapshots_dir().join(<span class="kw-2">&amp;</span>f.snapshot_name)))
+<a href=#293 id=293 data-nosnippet>293</a>            .transpose()<span class="question-mark">?</span>;
+<a href=#294 id=294 data-nosnippet>294</a>        <span class="kw">let </span>previous_schema = previous_snapshot
+<a href=#295 id=295 data-nosnippet>295</a>            .map(|snapshot| snapshot.schema)
+<a href=#296 id=296 data-nosnippet>296</a>            .unwrap_or_else(Schema::default);
+<a href=#297 id=297 data-nosnippet>297</a>
+<a href=#298 id=298 data-nosnippet>298</a>        <span class="kw">let </span>rename_hints = collect_rename_hints(<span class="kw-2">&amp;</span>previous_schema, <span class="kw-2">&amp;</span>schema)<span class="question-mark">?</span>;
+<a href=#299 id=299 data-nosnippet>299</a>        <span class="kw">if </span>!project.config.migration.schema_comments {
+<a href=#300 id=300 data-nosnippet>300</a>            carry_comments(<span class="kw-2">&amp;</span>previous_schema, <span class="kw-2">&amp;mut </span>schema, <span class="kw-2">&amp;</span>rename_hints);
+<a href=#301 id=301 data-nosnippet>301</a>        }
+<a href=#302 id=302 data-nosnippet>302</a>        <span class="kw">let </span><span class="prelude-val">Some</span>(generated) = migration::generate(
+<a href=#303 id=303 data-nosnippet>303</a>            flavor.capability(),
+<a href=#304 id=304 data-nosnippet>304</a>            <span class="kw-2">&amp;</span>previous_schema,
+<a href=#305 id=305 data-nosnippet>305</a>            <span class="kw-2">&amp;</span>schema,
+<a href=#306 id=306 data-nosnippet>306</a>            <span class="kw-2">&amp;</span>rename_hints,
+<a href=#307 id=307 data-nosnippet>307</a>        ) <span class="kw">else </span>{
+<a href=#308 id=308 data-nosnippet>308</a>            <span class="macro">println!</span>(
+<a href=#309 id=309 data-nosnippet>309</a>                <span class="string">"  {}"</span>,
+<a href=#310 id=310 data-nosnippet>310</a>                style(<span class="string">"The current schema matches the previous snapshot. No migration needed."</span>)
+<a href=#311 id=311 data-nosnippet>311</a>                    .magenta()
+<a href=#312 id=312 data-nosnippet>312</a>                    .dim()
+<a href=#313 id=313 data-nosnippet>313</a>            );
+<a href=#314 id=314 data-nosnippet>314</a>            <span class="macro">println!</span>();
+<a href=#315 id=315 data-nosnippet>315</a>            <span class="kw">return </span><span class="prelude-val">Ok</span>(());
+<a href=#316 id=316 data-nosnippet>316</a>        };
+<a href=#317 id=317 data-nosnippet>317</a>
+<a href=#318 id=318 data-nosnippet>318</a>        <span class="kw">let </span>migration_prefix = <span class="kw">match </span>project.config.migration.prefix_style {
+<a href=#319 id=319 data-nosnippet>319</a>            <span class="kw">crate</span>::MigrationPrefixStyle::Sequential =&gt; {
+<a href=#320 id=320 data-nosnippet>320</a>                <span class="macro">format!</span>(<span class="string">"{:04}"</span>, history.next_migration_number())
+<a href=#321 id=321 data-nosnippet>321</a>            }
+<a href=#322 id=322 data-nosnippet>322</a>            <span class="kw">crate</span>::MigrationPrefixStyle::Timestamp =&gt; {
+<a href=#323 id=323 data-nosnippet>323</a>                jiff::Timestamp::now().strftime(<span class="string">"%Y%m%d_%H%M%S"</span>).to_string()
+<a href=#324 id=324 data-nosnippet>324</a>            }
+<a href=#325 id=325 data-nosnippet>325</a>        };
+<a href=#326 id=326 data-nosnippet>326</a>        <span class="kw">let </span>snapshot_name = <span class="macro">format!</span>(<span class="string">"{migration_prefix}_snapshot.toml"</span>);
+<a href=#327 id=327 data-nosnippet>327</a>        <span class="kw">let </span>snapshot_path = project.snapshots_dir().join(<span class="kw-2">&amp;</span>snapshot_name);
+<a href=#328 id=328 data-nosnippet>328</a>
+<a href=#329 id=329 data-nosnippet>329</a>        <span class="kw">let </span>migration_name = <span class="macro">format!</span>(
+<a href=#330 id=330 data-nosnippet>330</a>            <span class="string">"{}_{}.sql"</span>,
+<a href=#331 id=331 data-nosnippet>331</a>            migration_prefix,
+<a href=#332 id=332 data-nosnippet>332</a>            <span class="self">self</span>.name.as_deref().unwrap_or(<span class="string">"migration"</span>)
+<a href=#333 id=333 data-nosnippet>333</a>        );
+<a href=#334 id=334 data-nosnippet>334</a>        <span class="kw">let </span>migration_path = project.migrations_dir().join(<span class="kw-2">&amp;</span>migration_name);
+<a href=#335 id=335 data-nosnippet>335</a>
+<a href=#336 id=336 data-nosnippet>336</a>        history.add_entry(HistoryEntry {
+<a href=#337 id=337 data-nosnippet>337</a>            <span class="comment">// Some databases only supported signed 64-bit integers.
+<a href=#338 id=338 data-nosnippet>338</a>            </span>id: rand::rng().random_range(<span class="number">0</span>..i64::MAX) <span class="kw">as </span>u64,
+<a href=#339 id=339 data-nosnippet>339</a>            name: migration_name.clone(),
+<a href=#340 id=340 data-nosnippet>340</a>            snapshot_name: snapshot_name.clone(),
+<a href=#341 id=341 data-nosnippet>341</a>            checksum: <span class="prelude-val">None</span>,
+<a href=#342 id=342 data-nosnippet>342</a>        });
+<a href=#343 id=343 data-nosnippet>343</a>
+<a href=#344 id=344 data-nosnippet>344</a>        <span class="kw">let </span>snapshot = generated.snapshot.to_toml_string()<span class="question-mark">?</span>;
+<a href=#345 id=345 data-nosnippet>345</a>        <span class="kw">let </span>migration = generated.migration;
+<a href=#346 id=346 data-nosnippet>346</a>        <span class="kw">let </span>Migration::Sql(sql) = migration;
+<a href=#347 id=347 data-nosnippet>347</a>        std::fs::write(<span class="kw-2">&amp;</span>migration_path, <span class="macro">format!</span>(<span class="string">"{sql}\n"</span>))<span class="question-mark">?</span>;
+<a href=#348 id=348 data-nosnippet>348</a>        <span class="macro">println!</span>(
+<a href=#349 id=349 data-nosnippet>349</a>            <span class="string">"  {} {}"</span>,
+<a href=#350 id=350 data-nosnippet>350</a>            style(<span class="string">"✓"</span>).green().bold(),
+<a href=#351 id=351 data-nosnippet>351</a>            style(<span class="macro">format!</span>(<span class="string">"Created migration file: {}"</span>, migration_name)).dim()
+<a href=#352 id=352 data-nosnippet>352</a>        );
+<a href=#353 id=353 data-nosnippet>353</a>
+<a href=#354 id=354 data-nosnippet>354</a>        std::fs::write(<span class="kw-2">&amp;</span>snapshot_path, snapshot)<span class="question-mark">?</span>;
+<a href=#355 id=355 data-nosnippet>355</a>        <span class="macro">println!</span>(
+<a href=#356 id=356 data-nosnippet>356</a>            <span class="string">"  {} {}"</span>,
+<a href=#357 id=357 data-nosnippet>357</a>            style(<span class="string">"✓"</span>).green().bold(),
+<a href=#358 id=358 data-nosnippet>358</a>            style(<span class="macro">format!</span>(<span class="string">"Created snapshot: {}"</span>, snapshot_name)).dim()
+<a href=#359 id=359 data-nosnippet>359</a>        );
+<a href=#360 id=360 data-nosnippet>360</a>
+<a href=#361 id=361 data-nosnippet>361</a>        history.save(<span class="kw-2">&amp;</span>history_path)<span class="question-mark">?</span>;
+<a href=#362 id=362 data-nosnippet>362</a>        <span class="macro">println!</span>(
+<a href=#363 id=363 data-nosnippet>363</a>            <span class="string">"  {} {}"</span>,
+<a href=#364 id=364 data-nosnippet>364</a>            style(<span class="string">"✓"</span>).green().bold(),
+<a href=#365 id=365 data-nosnippet>365</a>            style(<span class="string">"Updated migration history"</span>).dim()
+<a href=#366 id=366 data-nosnippet>366</a>        );
+<a href=#367 id=367 data-nosnippet>367</a>
+<a href=#368 id=368 data-nosnippet>368</a>        <span class="macro">println!</span>();
+<a href=#369 id=369 data-nosnippet>369</a>        <span class="macro">println!</span>(
+<a href=#370 id=370 data-nosnippet>370</a>            <span class="string">"  {}"</span>,
+<a href=#371 id=371 data-nosnippet>371</a>            style(<span class="macro">format!</span>(
+<a href=#372 id=372 data-nosnippet>372</a>                <span class="string">"Migration '{}' generated successfully"</span>,
+<a href=#373 id=373 data-nosnippet>373</a>                migration_name
+<a href=#374 id=374 data-nosnippet>374</a>            ))
+<a href=#375 id=375 data-nosnippet>375</a>            .green()
+<a href=#376 id=376 data-nosnippet>376</a>            .bold()
+<a href=#377 id=377 data-nosnippet>377</a>        );
+<a href=#378 id=378 data-nosnippet>378</a>        <span class="macro">println!</span>();
+<a href=#379 id=379 data-nosnippet>379</a>
+<a href=#380 id=380 data-nosnippet>380</a>        <span class="prelude-val">Ok</span>(())
+<a href=#381 id=381 data-nosnippet>381</a>    }
+<a href=#382 id=382 data-nosnippet>382</a>}
+<a href=#383 id=383 data-nosnippet>383</a>
+<a href=#384 id=384 data-nosnippet>384</a><span class="attr">#[cfg(test)]
+<a href=#385 id=385 data-nosnippet>385</a></span><span class="kw">mod </span>tests {
+<a href=#386 id=386 data-nosnippet>386</a>    <span class="kw">use super</span>::<span class="kw-2">*</span>;
+<a href=#387 id=387 data-nosnippet>387</a>    <span class="kw">use </span>toasty::schema::db::{Column, PrimaryKey, Table, Type};
+<a href=#388 id=388 data-nosnippet>388</a>    <span class="kw">use </span>toasty_core::stmt;
+<a href=#389 id=389 data-nosnippet>389</a>
+<a href=#390 id=390 data-nosnippet>390</a>    <span class="kw">fn </span>column(index: usize, name: <span class="kw-2">&amp;</span>str, comment: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;) -&gt; Column {
+<a href=#391 id=391 data-nosnippet>391</a>        Column {
+<a href=#392 id=392 data-nosnippet>392</a>            id: ColumnId {
+<a href=#393 id=393 data-nosnippet>393</a>                table: TableId(<span class="number">0</span>),
+<a href=#394 id=394 data-nosnippet>394</a>                index,
+<a href=#395 id=395 data-nosnippet>395</a>            },
+<a href=#396 id=396 data-nosnippet>396</a>            name: name.to_string(),
+<a href=#397 id=397 data-nosnippet>397</a>            comment: comment.map(str::to_string),
+<a href=#398 id=398 data-nosnippet>398</a>            ty: stmt::Type::String,
+<a href=#399 id=399 data-nosnippet>399</a>            storage_ty: Type::Text,
+<a href=#400 id=400 data-nosnippet>400</a>            nullable: <span class="bool-val">false</span>,
+<a href=#401 id=401 data-nosnippet>401</a>            primary_key: index == <span class="number">0</span>,
+<a href=#402 id=402 data-nosnippet>402</a>            auto_increment: <span class="bool-val">false</span>,
+<a href=#403 id=403 data-nosnippet>403</a>            versionable: <span class="bool-val">false</span>,
+<a href=#404 id=404 data-nosnippet>404</a>        }
+<a href=#405 id=405 data-nosnippet>405</a>    }
+<a href=#406 id=406 data-nosnippet>406</a>
+<a href=#407 id=407 data-nosnippet>407</a>    <span class="kw">fn </span>schema(table_comment: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;, column_comment: <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;) -&gt; Schema {
+<a href=#408 id=408 data-nosnippet>408</a>        Schema {
+<a href=#409 id=409 data-nosnippet>409</a>            tables: <span class="macro">vec!</span>[Table {
+<a href=#410 id=410 data-nosnippet>410</a>                id: TableId(<span class="number">0</span>),
+<a href=#411 id=411 data-nosnippet>411</a>                name: <span class="string">"users"</span>.to_string(),
+<a href=#412 id=412 data-nosnippet>412</a>                comment: table_comment.map(str::to_string),
+<a href=#413 id=413 data-nosnippet>413</a>                primary_key: PrimaryKey {
+<a href=#414 id=414 data-nosnippet>414</a>                    columns: <span class="macro">vec!</span>[ColumnId {
+<a href=#415 id=415 data-nosnippet>415</a>                        table: TableId(<span class="number">0</span>),
+<a href=#416 id=416 data-nosnippet>416</a>                        index: <span class="number">0</span>,
+<a href=#417 id=417 data-nosnippet>417</a>                    }],
+<a href=#418 id=418 data-nosnippet>418</a>                    index: IndexId {
+<a href=#419 id=419 data-nosnippet>419</a>                        table: TableId(<span class="number">0</span>),
+<a href=#420 id=420 data-nosnippet>420</a>                        index: <span class="number">0</span>,
+<a href=#421 id=421 data-nosnippet>421</a>                    },
+<a href=#422 id=422 data-nosnippet>422</a>                },
+<a href=#423 id=423 data-nosnippet>423</a>                columns: <span class="macro">vec!</span>[column(<span class="number">0</span>, <span class="string">"id"</span>, <span class="prelude-val">None</span>), column(<span class="number">1</span>, <span class="string">"email"</span>, column_comment)],
+<a href=#424 id=424 data-nosnippet>424</a>                indices: <span class="macro">vec!</span>[],
+<a href=#425 id=425 data-nosnippet>425</a>            }],
+<a href=#426 id=426 data-nosnippet>426</a>        }
+<a href=#427 id=427 data-nosnippet>427</a>    }
+<a href=#428 id=428 data-nosnippet>428</a>
+<a href=#429 id=429 data-nosnippet>429</a>    <span class="kw">fn </span>comments(schema: <span class="kw-2">&amp;</span>Schema) -&gt; (<span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;, <span class="prelude-ty">Option</span>&lt;<span class="kw-2">&amp;</span>str&gt;) {
+<a href=#430 id=430 data-nosnippet>430</a>        <span class="kw">let </span>table = <span class="kw-2">&amp;</span>schema.tables[<span class="number">0</span>];
+<a href=#431 id=431 data-nosnippet>431</a>        (
+<a href=#432 id=432 data-nosnippet>432</a>            table.comment.as_deref(),
+<a href=#433 id=433 data-nosnippet>433</a>            table.columns[<span class="number">1</span>].comment.as_deref(),
+<a href=#434 id=434 data-nosnippet>434</a>        )
+<a href=#435 id=435 data-nosnippet>435</a>    }
+<a href=#436 id=436 data-nosnippet>436</a>
+<a href=#437 id=437 data-nosnippet>437</a>    <span class="attr">#[test]
+<a href=#438 id=438 data-nosnippet>438</a>    </span><span class="kw">fn </span>carry_comments_keeps_previous_comments() {
+<a href=#439 id=439 data-nosnippet>439</a>        <span class="kw">let </span>previous = schema(<span class="prelude-val">Some</span>(<span class="string">"Managed table"</span>), <span class="prelude-val">Some</span>(<span class="string">"Managed column"</span>));
+<a href=#440 id=440 data-nosnippet>440</a>        <span class="kw">let </span><span class="kw-2">mut </span>next = schema(<span class="prelude-val">Some</span>(<span class="string">"Declared table"</span>), <span class="prelude-val">Some</span>(<span class="string">"Declared column"</span>));
+<a href=#441 id=441 data-nosnippet>441</a>
+<a href=#442 id=442 data-nosnippet>442</a>        carry_comments(<span class="kw-2">&amp;</span>previous, <span class="kw-2">&amp;mut </span>next, <span class="kw-2">&amp;</span>diff::RenameHints::new());
+<a href=#443 id=443 data-nosnippet>443</a>
+<a href=#444 id=444 data-nosnippet>444</a>        <span class="macro">assert_eq!</span>(
+<a href=#445 id=445 data-nosnippet>445</a>            comments(<span class="kw-2">&amp;</span>next),
+<a href=#446 id=446 data-nosnippet>446</a>            (<span class="prelude-val">Some</span>(<span class="string">"Managed table"</span>), <span class="prelude-val">Some</span>(<span class="string">"Managed column"</span>))
+<a href=#447 id=447 data-nosnippet>447</a>        );
+<a href=#448 id=448 data-nosnippet>448</a>    }
+<a href=#449 id=449 data-nosnippet>449</a>
+<a href=#450 id=450 data-nosnippet>450</a>    <span class="attr">#[test]
+<a href=#451 id=451 data-nosnippet>451</a>    </span><span class="kw">fn </span>carry_comments_drops_comments_previous_lacks() {
+<a href=#452 id=452 data-nosnippet>452</a>        <span class="kw">let </span>previous = schema(<span class="prelude-val">None</span>, <span class="prelude-val">None</span>);
+<a href=#453 id=453 data-nosnippet>453</a>        <span class="kw">let </span><span class="kw-2">mut </span>next = schema(<span class="prelude-val">Some</span>(<span class="string">"Declared table"</span>), <span class="prelude-val">Some</span>(<span class="string">"Declared column"</span>));
+<a href=#454 id=454 data-nosnippet>454</a>
+<a href=#455 id=455 data-nosnippet>455</a>        carry_comments(<span class="kw-2">&amp;</span>previous, <span class="kw-2">&amp;mut </span>next, <span class="kw-2">&amp;</span>diff::RenameHints::new());
+<a href=#456 id=456 data-nosnippet>456</a>
+<a href=#457 id=457 data-nosnippet>457</a>        <span class="macro">assert_eq!</span>(comments(<span class="kw-2">&amp;</span>next), (<span class="prelude-val">None</span>, <span class="prelude-val">None</span>));
+<a href=#458 id=458 data-nosnippet>458</a>    }
+<a href=#459 id=459 data-nosnippet>459</a>}
 </code></pre></div></section></main></body></html>
