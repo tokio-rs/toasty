@@ -1,0 +1,14 @@
+error[E0599]: no associated function or constant named `get_by_country` found for struct `User` in the current scope
+  --> tests/ui/get_by_non_unique_index.rs:13:19
+   |
+ 2 | struct User {
+   | ----------- associated function or constant `get_by_country` not found for this struct
+...
+13 |     let _ = User::get_by_country(db, "US").await;
+   |                   ^^^^^^^^^^^^^^ associated function or constant not found in `User`
+   |
+help: there is an associated function `delete_by_country` with a similar name
+   |
+13 -     let _ = User::get_by_country(db, "US").await;
+13 +     let _ = User::delete_by_country(db, "US").await;
+   |

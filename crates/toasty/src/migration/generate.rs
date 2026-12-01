@@ -24,13 +24,23 @@ pub struct Generated {
 /// The migration SQL is rendered in the dialect named by `capability.sql`;
 /// no database connection is involved. Returns `None` when the schemas are
 /// equivalent after applying `rename_hints`.
+///
+/// Table and column comments the target database cannot store are dropped
+/// from both schemas before diffing, so they neither produce a migration nor
+/// appear in the snapshot.
 pub fn generate(
     capability: &Capability,
     previous: &db::Schema,
     next: &db::Schema,
     rename_hints: &diff::RenameHints,
 ) -> Option<Generated> {
-    let schema_diff = diff::Schema::from(previous, next, rename_hints);
+    let mut effective_previous = previous.clone();
+    let mut effective_next = next.clone();
+
+    filter_unsupported_comments(&mut effective_previous, capability);
+    filter_unsupported_comments(&mut effective_next, capability);
+
+    let schema_diff = diff::Schema::from(&effective_previous, &effective_next, rename_hints);
 
     if schema_diff.is_empty() {
         return None;
@@ -38,6 +48,19 @@ pub fn generate(
 
     Some(Generated {
         migration: toasty_sql::generate_migration(&schema_diff, capability),
-        snapshot: Snapshot::new(next.clone()),
+        snapshot: Snapshot::new(effective_next),
     })
+}
+
+fn filter_unsupported_comments(schema: &mut db::Schema, capability: &Capability) {
+    for table in &mut schema.tables {
+        if !capability.schema_comments.table {
+            table.comment = None;
+        }
+        if !capability.schema_comments.column {
+            for column in &mut table.columns {
+                column.comment = None;
+            }
+        }
+    }
 }

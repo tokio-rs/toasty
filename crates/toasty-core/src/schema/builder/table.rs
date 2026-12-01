@@ -212,6 +212,7 @@ impl BuildSchema<'_> {
 
 impl BuildTableFromModels<'_> {
     fn build(&mut self, model: &Model) -> Result<()> {
+        self.table.comment = model.as_root_unwrap().comment.clone();
         self.map_model_fields(model)?;
         self.update_index_names();
         Ok(())
@@ -948,8 +949,10 @@ impl<'a, 'b> MapField<'a, 'b> {
             )));
         }
 
-        match &field.ty {
-            app::FieldTy::Primitive(primitive) => self.map_field_primitive(index, field, primitive),
+        let mapping = match &field.ty {
+            app::FieldTy::Primitive(primitive) => {
+                self.map_field_primitive(index, field, primitive)?
+            }
             app::FieldTy::Embedded(embedded) => {
                 let target = lookup_embedded_model(self.build.app, embedded.target, field)?;
 
@@ -959,7 +962,7 @@ impl<'a, 'b> MapField<'a, 'b> {
                         field,
                         embedded_enum,
                         embedded.storage_ty.as_ref(),
-                    ),
+                    )?,
                     app::Model::EmbeddedStruct(embedded_struct) => {
                         if embedded.storage_ty.is_some() {
                             return Err(Error::invalid_schema(format!(
@@ -968,7 +971,7 @@ impl<'a, 'b> MapField<'a, 'b> {
                                 field.name,
                             )));
                         }
-                        self.map_field_struct(index, field, embedded.target, embedded_struct)
+                        self.map_field_struct(index, field, embedded.target, embedded_struct)?
                     }
                     _ => unreachable!(),
                 }
@@ -978,11 +981,45 @@ impl<'a, 'b> MapField<'a, 'b> {
                 // context (`force_nullable`, set inside enum variants and
                 // nullable struct embeds) has nothing to apply to.
                 let bit = self.build.next_bit();
-                Ok(mapping::Field::Relation(mapping::FieldRelation {
+                mapping::Field::Relation(mapping::FieldRelation {
                     field_mask: stmt::PathFieldSet::from_iter([bit]),
-                }))
+                })
             }
+        };
+
+        self.apply_field_comment(field, &mapping)?;
+        Ok(mapping)
+    }
+
+    fn apply_field_comment(&mut self, field: &app::Field, mapping: &mapping::Field) -> Result<()> {
+        let Some(comment) = &field.comment else {
+            return Ok(());
+        };
+
+        let columns = mapping
+            .columns()
+            .map(|(column, _)| column)
+            .collect::<std::collections::HashSet<_>>();
+        if columns.len() != 1 {
+            return Err(Error::invalid_schema(format!(
+                "field `{}` has a comment but maps to {} columns; comments require exactly one column",
+                field.name,
+                columns.len(),
+            )));
         }
+        let column = *columns.iter().next().unwrap();
+
+        let column = self.build.table.columns.get_mut(column.index).unwrap();
+        if let Some(existing) = &column.comment
+            && existing != comment
+        {
+            return Err(Error::invalid_schema(format!(
+                "fields mapping to column `{}` declare conflicting comments",
+                column.name,
+            )));
+        }
+        column.comment = Some(comment.clone());
+        Ok(())
     }
 
     /// Creates the column and builds the mapping for a primitive field in one step.
@@ -1508,6 +1545,7 @@ impl<'a, 'b> MapField<'a, 'b> {
         self.build.table.columns.push(db::Column {
             id,
             name: self.column_name(field),
+            comment: None,
             ty: storage_ty.bridge_type(&primitive.ty),
             storage_ty,
             nullable,
