@@ -48,7 +48,7 @@
 <a href=#48 id=48 data-nosnippet>48</a>
 <a href=#49 id=49 data-nosnippet>49</a></span><span class="kw">use </span>toasty_core::{
 <a href=#50 id=50 data-nosnippet>50</a>    schema::app::{<span class="self">self</span>, BelongsTo, FieldId, FieldTy, ModelId},
-<a href=#51 id=51 data-nosnippet>51</a>    stmt::{<span class="self">self</span>, Expr, ExprContext, IntoExprTarget, Visit, VisitMut},
+<a href=#51 id=51 data-nosnippet>51</a>    stmt::{<span class="self">self</span>, Expr, ExprContext, IntoExprTarget, VisitMut},
 <a href=#52 id=52 data-nosnippet>52</a>};
 <a href=#53 id=53 data-nosnippet>53</a>
 <a href=#54 id=54 data-nosnippet>54</a><span class="kw">use </span><span class="kw">super</span>::relation_expr;
@@ -685,10 +685,10 @@
 <a href=#685 id=685 data-nosnippet>685</a>}
 <a href=#686 id=686 data-nosnippet>686</a>
 <a href=#687 id=687 data-nosnippet>687</a><span class="doccomment">/// BelongsTo branch: try to lift the subquery's filter into direct FK
-<a href=#688 id=688 data-nosnippet>688</a>/// comparisons. When every foreign-key column is constrained with `=` or
-<a href=#689 id=689 data-nosnippet>689</a>/// `!=`, return the AND of those comparisons. Otherwise, fall back to an IN
-<a href=#690 id=690 data-nosnippet>690</a>/// subquery on the foreign-key column(s) — a tuple-form IN for composite
-<a href=#691 id=691 data-nosnippet>691</a>/// FKs.
+<a href=#688 id=688 data-nosnippet>688</a>/// comparisons. When the filter is an AND of `=`/`!=` comparisons that
+<a href=#689 id=689 data-nosnippet>689</a>/// constrains every foreign-key column, return the AND of those
+<a href=#690 id=690 data-nosnippet>690</a>/// comparisons. Otherwise, fall back to an IN subquery on the foreign-key
+<a href=#691 id=691 data-nosnippet>691</a>/// column(s) — a tuple-form IN for composite FKs.
 <a href=#692 id=692 data-nosnippet>692</a>///
 <a href=#693 id=693 data-nosnippet>693</a>/// Ordering comparisons stay in that subquery. `author.name &gt; "M"` has no
 <a href=#694 id=694 data-nosnippet>694</a>/// equivalent comparison on `author_id`. `author.id &gt; 5` is left in place
@@ -716,138 +716,147 @@
 <a href=#716 id=716 data-nosnippet>716</a>        fail: <span class="bool-val">false</span>,
 <a href=#717 id=717 data-nosnippet>717</a>    };
 <a href=#718 id=718 data-nosnippet>718</a>
-<a href=#719 id=719 data-nosnippet>719</a>    lift.visit_filter(<span class="kw-2">&amp;</span>select.filter);
+<a href=#719 id=719 data-nosnippet>719</a>    lift.lift_filter(<span class="kw-2">&amp;</span>select.filter);
 <a href=#720 id=720 data-nosnippet>720</a>
 <a href=#721 id=721 data-nosnippet>721</a>    <span class="comment">// Fall back to the IN-subquery form whenever we couldn't account for
 <a href=#722 id=722 data-nosnippet>722</a>    // every FK column with a direct equality from the filter. This covers
-<a href=#723 id=723 data-nosnippet>723</a>    // both `fail=true` (a binary op referenced something that isn't on the
-<a href=#724 id=724 data-nosnippet>724</a>    // FK) and the case where the filter contained no liftable binary ops at
-<a href=#725 id=725 data-nosnippet>725</a>    // all — e.g. when it's a nested `InSubquery` that the LiftBelongsTo
-<a href=#726 id=726 data-nosnippet>726</a>    // visitor deliberately skips (see `visit_expr_in_subquery`).
-<a href=#727 id=727 data-nosnippet>727</a>    </span><span class="kw">let </span>all_fks_matched = lift.fk_field_matches.iter().all(|m| <span class="kw-2">*</span>m);
-<a href=#728 id=728 data-nosnippet>728</a>
-<a href=#729 id=729 data-nosnippet>729</a>    <span class="comment">// A direct comparison discards the subquery's `LIMIT`/`OFFSET`. That is
-<a href=#730 id=730 data-nosnippet>730</a>    // only sound when the filter pins every referenced key by equality, so
-<a href=#731 id=731 data-nosnippet>731</a>    // the subquery yields at most one row, and the limit keeps that row.
-<a href=#732 id=732 data-nosnippet>732</a>    </span><span class="kw">let </span>limit_is_exact = query.limit.as_ref().is_none_or(|limit| {
-<a href=#733 id=733 data-nosnippet>733</a>        keeps_first_row(limit)
-<a href=#734 id=734 data-nosnippet>734</a>            &amp;&amp; lift
-<a href=#735 id=735 data-nosnippet>735</a>                .operands
-<a href=#736 id=736 data-nosnippet>736</a>                .iter()
-<a href=#737 id=737 data-nosnippet>737</a>                .all(|operand| <span class="macro">matches!</span>(operand, stmt::Expr::BinaryOp(e) <span class="kw">if </span>e.op.is_eq()))
-<a href=#738 id=738 data-nosnippet>738</a>    });
-<a href=#739 id=739 data-nosnippet>739</a>
-<a href=#740 id=740 data-nosnippet>740</a>    <span class="kw">if </span>lift.fail || !all_fks_matched || !limit_is_exact {
-<a href=#741 id=741 data-nosnippet>741</a>        lift_fk_in_subquery(
-<a href=#742 id=742 data-nosnippet>742</a>            belongs_to.target,
-<a href=#743 id=743 data-nosnippet>743</a>            <span class="kw">super</span>::key_field_refs(<span class="number">0</span>, belongs_to.foreign_key.fields.iter().map(|fk| fk.source)),
-<a href=#744 id=744 data-nosnippet>744</a>            <span class="kw">super</span>::key_field_refs(<span class="number">0</span>, belongs_to.foreign_key.fields.iter().map(|fk| fk.target)),
-<a href=#745 id=745 data-nosnippet>745</a>            query,
-<a href=#746 id=746 data-nosnippet>746</a>        )
-<a href=#747 id=747 data-nosnippet>747</a>    } <span class="kw">else </span>{
-<a href=#748 id=748 data-nosnippet>748</a>        <span class="prelude-val">Some</span>(<span class="kw">if </span>lift.operands.len() == <span class="number">1 </span>{
-<a href=#749 id=749 data-nosnippet>749</a>            lift.operands.into_iter().next().unwrap()
-<a href=#750 id=750 data-nosnippet>750</a>        } <span class="kw">else </span>{
-<a href=#751 id=751 data-nosnippet>751</a>            stmt::ExprAnd {
-<a href=#752 id=752 data-nosnippet>752</a>                operands: lift.operands,
-<a href=#753 id=753 data-nosnippet>753</a>            }
-<a href=#754 id=754 data-nosnippet>754</a>            .into()
-<a href=#755 id=755 data-nosnippet>755</a>        })
-<a href=#756 id=756 data-nosnippet>756</a>    }
-<a href=#757 id=757 data-nosnippet>757</a>}
-<a href=#758 id=758 data-nosnippet>758</a>
-<a href=#759 id=759 data-nosnippet>759</a><span class="doccomment">/// Whether `limit` retains the first row of its query: a static, positive
-<a href=#760 id=760 data-nosnippet>760</a>/// row count with no offset.
-<a href=#761 id=761 data-nosnippet>761</a></span><span class="kw">fn </span>keeps_first_row(limit: <span class="kw-2">&amp;</span>stmt::Limit) -&gt; bool {
-<a href=#762 id=762 data-nosnippet>762</a>    <span class="kw">let </span>stmt::Limit::Offset(limit) = limit <span class="kw">else </span>{
-<a href=#763 id=763 data-nosnippet>763</a>        <span class="kw">return </span><span class="bool-val">false</span>;
-<a href=#764 id=764 data-nosnippet>764</a>    };
-<a href=#765 id=765 data-nosnippet>765</a>
-<a href=#766 id=766 data-nosnippet>766</a>    <span class="kw">let </span>positive = limit.limit.as_i64_literal().is_some_and(|n| n &gt; <span class="number">0</span>);
-<a href=#767 id=767 data-nosnippet>767</a>    <span class="kw">let </span>no_offset = limit
-<a href=#768 id=768 data-nosnippet>768</a>        .offset
-<a href=#769 id=769 data-nosnippet>769</a>        .as_ref()
-<a href=#770 id=770 data-nosnippet>770</a>        .is_none_or(|offset| offset.as_i64_literal() == <span class="prelude-val">Some</span>(<span class="number">0</span>));
-<a href=#771 id=771 data-nosnippet>771</a>
-<a href=#772 id=772 data-nosnippet>772</a>    positive &amp;&amp; no_offset
-<a href=#773 id=773 data-nosnippet>773</a>}
-<a href=#774 id=774 data-nosnippet>774</a>
-<a href=#775 id=775 data-nosnippet>775</a><span class="doccomment">/// HasOne/HasMany branch: rewrite to a foreign-key IN subquery against
-<a href=#776 id=776 data-nosnippet>776</a>/// the related table. Single-column FKs produce a scalar IN; composite
-<a href=#777 id=777 data-nosnippet>777</a>/// FKs produce a tuple-form IN that the SQL serializer renders as
-<a href=#778 id=778 data-nosnippet>778</a>/// `(a, b) IN (SELECT a, b FROM ...)`.
-<a href=#779 id=779 data-nosnippet>779</a></span><span class="kw">fn </span>lift_has_n_in_subquery(
-<a href=#780 id=780 data-nosnippet>780</a>    target: ModelId,
-<a href=#781 id=781 data-nosnippet>781</a>    pair: <span class="kw-2">&amp;</span>BelongsTo,
-<a href=#782 id=782 data-nosnippet>782</a>    query: <span class="kw-2">&amp;</span>stmt::Query,
-<a href=#783 id=783 data-nosnippet>783</a>) -&gt; <span class="prelude-ty">Option</span>&lt;stmt::Expr&gt; {
-<a href=#784 id=784 data-nosnippet>784</a>    lift_fk_in_subquery(
-<a href=#785 id=785 data-nosnippet>785</a>        target,
-<a href=#786 id=786 data-nosnippet>786</a>        <span class="kw">super</span>::key_field_refs(<span class="number">0</span>, pair.foreign_key.fields.iter().map(|fk| fk.target)),
-<a href=#787 id=787 data-nosnippet>787</a>        <span class="kw">super</span>::key_field_refs(<span class="number">0</span>, pair.foreign_key.fields.iter().map(|fk| fk.source)),
-<a href=#788 id=788 data-nosnippet>788</a>        query,
-<a href=#789 id=789 data-nosnippet>789</a>    )
-<a href=#790 id=790 data-nosnippet>790</a>}
-<a href=#791 id=791 data-nosnippet>791</a>
-<a href=#792 id=792 data-nosnippet>792</a><span class="kw">impl </span>Visit <span class="kw">for </span>LiftBelongsTo&lt;<span class="lifetime">'_</span>&gt; {
-<a href=#793 id=793 data-nosnippet>793</a>    <span class="kw">fn </span>visit_expr_in_subquery(<span class="kw-2">&amp;mut </span><span class="self">self</span>, _i: <span class="kw-2">&amp;</span>stmt::ExprInSubquery) {
-<a href=#794 id=794 data-nosnippet>794</a>        <span class="comment">// Stop the walk at a nested IN-subquery boundary. Field references
-<a href=#795 id=795 data-nosnippet>795</a>        // inside resolve in the nested query's own scope, but the visitor's
-<a href=#796 id=796 data-nosnippet>796</a>        // `cx` is scoped to the current (outer) subquery's source — recursing
-<a href=#797 id=797 data-nosnippet>797</a>        // would misresolve inner refs as outer-model fields and produce
-<a href=#798 id=798 data-nosnippet>798</a>        // bogus FK matches. The main LiftInSubquery walker handles the
-<a href=#799 id=799 data-nosnippet>799</a>        // nested subquery on its own pass, with the correct scope.
-<a href=#800 id=800 data-nosnippet>800</a>    </span>}
-<a href=#801 id=801 data-nosnippet>801</a>
-<a href=#802 id=802 data-nosnippet>802</a>    <span class="kw">fn </span>visit_expr_binary_op(<span class="kw-2">&amp;mut </span><span class="self">self</span>, i: <span class="kw-2">&amp;</span>stmt::ExprBinaryOp) {
-<a href=#803 id=803 data-nosnippet>803</a>        <span class="kw">match </span>(<span class="kw-2">&amp;*</span>i.lhs, <span class="kw-2">&amp;*</span>i.rhs) {
-<a href=#804 id=804 data-nosnippet>804</a>            <span class="comment">// `lift_fk_constraint` rewrites `related.key = value` (and `!=`)
-<a href=#805 id=805 data-nosnippet>805</a>            // as the same comparison on the foreign key, and rejects a field
-<a href=#806 id=806 data-nosnippet>806</a>            // that is not that key.
-<a href=#807 id=807 data-nosnippet>807</a>            </span>(stmt::Expr::Reference(expr_reference), other)
-<a href=#808 id=808 data-nosnippet>808</a>            | (other, stmt::Expr::Reference(expr_reference))
-<a href=#809 id=809 data-nosnippet>809</a>                <span class="kw">if </span>i.op.is_eq() || i.op.is_ne() =&gt;
-<a href=#810 id=810 data-nosnippet>810</a>            {
-<a href=#811 id=811 data-nosnippet>811</a>                <span class="kw">let </span>field = <span class="self">self
-<a href=#812 id=812 data-nosnippet>812</a>                    </span>.cx
-<a href=#813 id=813 data-nosnippet>813</a>                    .resolve_expr_reference(expr_reference)
-<a href=#814 id=814 data-nosnippet>814</a>                    .as_field_unwrap();
-<a href=#815 id=815 data-nosnippet>815</a>
-<a href=#816 id=816 data-nosnippet>816</a>                <span class="self">self</span>.lift_fk_constraint(field.id, i.op, other);
-<a href=#817 id=817 data-nosnippet>817</a>            }
-<a href=#818 id=818 data-nosnippet>818</a>            <span class="comment">// Ordering comparisons (`author.name &gt; "M"`) and constraints that
-<a href=#819 id=819 data-nosnippet>819</a>            // are not a bare field reference (a projection through an embedded
-<a href=#820 id=820 data-nosnippet>820</a>            // field). Bail to the IN-subquery form so the filter is preserved
-<a href=#821 id=821 data-nosnippet>821</a>            // verbatim; without this, the empty `operands` list silently
-<a href=#822 id=822 data-nosnippet>822</a>            // produced an empty AND (= true) and the subquery returned every
-<a href=#823 id=823 data-nosnippet>823</a>            // row.
-<a href=#824 id=824 data-nosnippet>824</a>            </span><span class="kw">_ </span>=&gt; {
-<a href=#825 id=825 data-nosnippet>825</a>                <span class="self">self</span>.fail = <span class="bool-val">true</span>;
-<a href=#826 id=826 data-nosnippet>826</a>            }
-<a href=#827 id=827 data-nosnippet>827</a>        }
-<a href=#828 id=828 data-nosnippet>828</a>    }
-<a href=#829 id=829 data-nosnippet>829</a>}
-<a href=#830 id=830 data-nosnippet>830</a>
-<a href=#831 id=831 data-nosnippet>831</a><span class="kw">impl </span>LiftBelongsTo&lt;<span class="lifetime">'_</span>&gt; {
-<a href=#832 id=832 data-nosnippet>832</a>    <span class="kw">fn </span>lift_fk_constraint(<span class="kw-2">&amp;mut </span><span class="self">self</span>, field: FieldId, op: stmt::BinaryOp, expr: <span class="kw-2">&amp;</span>stmt::Expr) {
-<a href=#833 id=833 data-nosnippet>833</a>        <span class="kw">for </span>(i, fk_field) <span class="kw">in </span><span class="self">self</span>.belongs_to.foreign_key.fields.iter().enumerate() {
-<a href=#834 id=834 data-nosnippet>834</a>            <span class="kw">if </span>fk_field.target == field {
-<a href=#835 id=835 data-nosnippet>835</a>                <span class="kw">if </span><span class="self">self</span>.fk_field_matches[i] {
-<a href=#836 id=836 data-nosnippet>836</a>                    <span class="macro">todo!</span>(<span class="string">"not handled"</span>);
-<a href=#837 id=837 data-nosnippet>837</a>                }
-<a href=#838 id=838 data-nosnippet>838</a>
-<a href=#839 id=839 data-nosnippet>839</a>                <span class="self">self</span>.operands.push(stmt::Expr::binary_op(
-<a href=#840 id=840 data-nosnippet>840</a>                    stmt::Expr::ref_self_field(fk_field.source),
-<a href=#841 id=841 data-nosnippet>841</a>                    op,
-<a href=#842 id=842 data-nosnippet>842</a>                    expr.clone(),
-<a href=#843 id=843 data-nosnippet>843</a>                ));
-<a href=#844 id=844 data-nosnippet>844</a>                <span class="self">self</span>.fk_field_matches[i] = <span class="bool-val">true</span>;
-<a href=#845 id=845 data-nosnippet>845</a>
-<a href=#846 id=846 data-nosnippet>846</a>                <span class="kw">return</span>;
-<a href=#847 id=847 data-nosnippet>847</a>            }
-<a href=#848 id=848 data-nosnippet>848</a>        }
-<a href=#849 id=849 data-nosnippet>849</a>
-<a href=#850 id=850 data-nosnippet>850</a>        <span class="self">self</span>.fail = <span class="bool-val">true</span>;
-<a href=#851 id=851 data-nosnippet>851</a>    }
-<a href=#852 id=852 data-nosnippet>852</a>}
+<a href=#723 id=723 data-nosnippet>723</a>    // both `fail=true` (the filter has a node other than an AND of `=`/`!=`
+<a href=#724 id=724 data-nosnippet>724</a>    // on the FK) and the case where the filter is empty.
+<a href=#725 id=725 data-nosnippet>725</a>    </span><span class="kw">let </span>all_fks_matched = lift.fk_field_matches.iter().all(|m| <span class="kw-2">*</span>m);
+<a href=#726 id=726 data-nosnippet>726</a>
+<a href=#727 id=727 data-nosnippet>727</a>    <span class="comment">// A direct comparison discards the subquery's `LIMIT`/`OFFSET`. That is
+<a href=#728 id=728 data-nosnippet>728</a>    // only sound when the filter pins every referenced key by equality, so
+<a href=#729 id=729 data-nosnippet>729</a>    // the subquery yields at most one row, and the limit keeps that row.
+<a href=#730 id=730 data-nosnippet>730</a>    </span><span class="kw">let </span>limit_is_exact = query.limit.as_ref().is_none_or(|limit| {
+<a href=#731 id=731 data-nosnippet>731</a>        keeps_first_row(limit)
+<a href=#732 id=732 data-nosnippet>732</a>            &amp;&amp; lift
+<a href=#733 id=733 data-nosnippet>733</a>                .operands
+<a href=#734 id=734 data-nosnippet>734</a>                .iter()
+<a href=#735 id=735 data-nosnippet>735</a>                .all(|operand| <span class="macro">matches!</span>(operand, stmt::Expr::BinaryOp(e) <span class="kw">if </span>e.op.is_eq()))
+<a href=#736 id=736 data-nosnippet>736</a>    });
+<a href=#737 id=737 data-nosnippet>737</a>
+<a href=#738 id=738 data-nosnippet>738</a>    <span class="kw">if </span>lift.fail || !all_fks_matched || !limit_is_exact {
+<a href=#739 id=739 data-nosnippet>739</a>        lift_fk_in_subquery(
+<a href=#740 id=740 data-nosnippet>740</a>            belongs_to.target,
+<a href=#741 id=741 data-nosnippet>741</a>            <span class="kw">super</span>::key_field_refs(<span class="number">0</span>, belongs_to.foreign_key.fields.iter().map(|fk| fk.source)),
+<a href=#742 id=742 data-nosnippet>742</a>            <span class="kw">super</span>::key_field_refs(<span class="number">0</span>, belongs_to.foreign_key.fields.iter().map(|fk| fk.target)),
+<a href=#743 id=743 data-nosnippet>743</a>            query,
+<a href=#744 id=744 data-nosnippet>744</a>        )
+<a href=#745 id=745 data-nosnippet>745</a>    } <span class="kw">else </span>{
+<a href=#746 id=746 data-nosnippet>746</a>        <span class="prelude-val">Some</span>(<span class="kw">if </span>lift.operands.len() == <span class="number">1 </span>{
+<a href=#747 id=747 data-nosnippet>747</a>            lift.operands.into_iter().next().unwrap()
+<a href=#748 id=748 data-nosnippet>748</a>        } <span class="kw">else </span>{
+<a href=#749 id=749 data-nosnippet>749</a>            stmt::ExprAnd {
+<a href=#750 id=750 data-nosnippet>750</a>                operands: lift.operands,
+<a href=#751 id=751 data-nosnippet>751</a>            }
+<a href=#752 id=752 data-nosnippet>752</a>            .into()
+<a href=#753 id=753 data-nosnippet>753</a>        })
+<a href=#754 id=754 data-nosnippet>754</a>    }
+<a href=#755 id=755 data-nosnippet>755</a>}
+<a href=#756 id=756 data-nosnippet>756</a>
+<a href=#757 id=757 data-nosnippet>757</a><span class="doccomment">/// Whether `limit` retains the first row of its query: a static, positive
+<a href=#758 id=758 data-nosnippet>758</a>/// row count with no offset.
+<a href=#759 id=759 data-nosnippet>759</a></span><span class="kw">fn </span>keeps_first_row(limit: <span class="kw-2">&amp;</span>stmt::Limit) -&gt; bool {
+<a href=#760 id=760 data-nosnippet>760</a>    <span class="kw">let </span>stmt::Limit::Offset(limit) = limit <span class="kw">else </span>{
+<a href=#761 id=761 data-nosnippet>761</a>        <span class="kw">return </span><span class="bool-val">false</span>;
+<a href=#762 id=762 data-nosnippet>762</a>    };
+<a href=#763 id=763 data-nosnippet>763</a>
+<a href=#764 id=764 data-nosnippet>764</a>    <span class="kw">let </span>positive = limit.limit.as_i64_literal().is_some_and(|n| n &gt; <span class="number">0</span>);
+<a href=#765 id=765 data-nosnippet>765</a>    <span class="kw">let </span>no_offset = limit
+<a href=#766 id=766 data-nosnippet>766</a>        .offset
+<a href=#767 id=767 data-nosnippet>767</a>        .as_ref()
+<a href=#768 id=768 data-nosnippet>768</a>        .is_none_or(|offset| offset.as_i64_literal() == <span class="prelude-val">Some</span>(<span class="number">0</span>));
+<a href=#769 id=769 data-nosnippet>769</a>
+<a href=#770 id=770 data-nosnippet>770</a>    positive &amp;&amp; no_offset
+<a href=#771 id=771 data-nosnippet>771</a>}
+<a href=#772 id=772 data-nosnippet>772</a>
+<a href=#773 id=773 data-nosnippet>773</a><span class="doccomment">/// HasOne/HasMany branch: rewrite to a foreign-key IN subquery against
+<a href=#774 id=774 data-nosnippet>774</a>/// the related table. Single-column FKs produce a scalar IN; composite
+<a href=#775 id=775 data-nosnippet>775</a>/// FKs produce a tuple-form IN that the SQL serializer renders as
+<a href=#776 id=776 data-nosnippet>776</a>/// `(a, b) IN (SELECT a, b FROM ...)`.
+<a href=#777 id=777 data-nosnippet>777</a></span><span class="kw">fn </span>lift_has_n_in_subquery(
+<a href=#778 id=778 data-nosnippet>778</a>    target: ModelId,
+<a href=#779 id=779 data-nosnippet>779</a>    pair: <span class="kw-2">&amp;</span>BelongsTo,
+<a href=#780 id=780 data-nosnippet>780</a>    query: <span class="kw-2">&amp;</span>stmt::Query,
+<a href=#781 id=781 data-nosnippet>781</a>) -&gt; <span class="prelude-ty">Option</span>&lt;stmt::Expr&gt; {
+<a href=#782 id=782 data-nosnippet>782</a>    lift_fk_in_subquery(
+<a href=#783 id=783 data-nosnippet>783</a>        target,
+<a href=#784 id=784 data-nosnippet>784</a>        <span class="kw">super</span>::key_field_refs(<span class="number">0</span>, pair.foreign_key.fields.iter().map(|fk| fk.target)),
+<a href=#785 id=785 data-nosnippet>785</a>        <span class="kw">super</span>::key_field_refs(<span class="number">0</span>, pair.foreign_key.fields.iter().map(|fk| fk.source)),
+<a href=#786 id=786 data-nosnippet>786</a>        query,
+<a href=#787 id=787 data-nosnippet>787</a>    )
+<a href=#788 id=788 data-nosnippet>788</a>}
+<a href=#789 id=789 data-nosnippet>789</a>
+<a href=#790 id=790 data-nosnippet>790</a><span class="kw">impl </span>LiftBelongsTo&lt;<span class="lifetime">'_</span>&gt; {
+<a href=#791 id=791 data-nosnippet>791</a>    <span class="kw">fn </span>lift_filter(<span class="kw-2">&amp;mut </span><span class="self">self</span>, filter: <span class="kw-2">&amp;</span>stmt::Filter) {
+<a href=#792 id=792 data-nosnippet>792</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(expr) = <span class="kw-2">&amp;</span>filter.expr {
+<a href=#793 id=793 data-nosnippet>793</a>            <span class="self">self</span>.lift_expr(expr);
+<a href=#794 id=794 data-nosnippet>794</a>        }
+<a href=#795 id=795 data-nosnippet>795</a>    }
+<a href=#796 id=796 data-nosnippet>796</a>
+<a href=#797 id=797 data-nosnippet>797</a>    <span class="doccomment">/// Only a conjunction of `=`/`!=` comparisons can move onto the foreign
+<a href=#798 id=798 data-nosnippet>798</a>    /// key. Any other node (`OR`, `NOT`, `LIKE`, `IS NULL`, `IN (...)`, a
+<a href=#799 id=799 data-nosnippet>799</a>    /// nested `IN (SELECT ...)`, ...) fails the lift so the whole filter stays
+<a href=#800 id=800 data-nosnippet>800</a>    /// in the subquery. Skipping such a node instead would drop its predicate.
+<a href=#801 id=801 data-nosnippet>801</a>    </span><span class="kw">fn </span>lift_expr(<span class="kw-2">&amp;mut </span><span class="self">self</span>, expr: <span class="kw-2">&amp;</span>stmt::Expr) {
+<a href=#802 id=802 data-nosnippet>802</a>        <span class="kw">match </span>expr {
+<a href=#803 id=803 data-nosnippet>803</a>            stmt::Expr::And(and) =&gt; {
+<a href=#804 id=804 data-nosnippet>804</a>                <span class="kw">for </span>operand <span class="kw">in </span><span class="kw-2">&amp;</span>and.operands {
+<a href=#805 id=805 data-nosnippet>805</a>                    <span class="self">self</span>.lift_expr(operand);
+<a href=#806 id=806 data-nosnippet>806</a>                }
+<a href=#807 id=807 data-nosnippet>807</a>            }
+<a href=#808 id=808 data-nosnippet>808</a>            stmt::Expr::BinaryOp(binary_op) =&gt; <span class="self">self</span>.lift_binary_op(binary_op),
+<a href=#809 id=809 data-nosnippet>809</a>            <span class="kw">_ </span>=&gt; <span class="self">self</span>.fail = <span class="bool-val">true</span>,
+<a href=#810 id=810 data-nosnippet>810</a>        }
+<a href=#811 id=811 data-nosnippet>811</a>    }
+<a href=#812 id=812 data-nosnippet>812</a>
+<a href=#813 id=813 data-nosnippet>813</a>    <span class="kw">fn </span>lift_binary_op(<span class="kw-2">&amp;mut </span><span class="self">self</span>, i: <span class="kw-2">&amp;</span>stmt::ExprBinaryOp) {
+<a href=#814 id=814 data-nosnippet>814</a>        <span class="kw">match </span>(<span class="kw-2">&amp;*</span>i.lhs, <span class="kw-2">&amp;*</span>i.rhs) {
+<a href=#815 id=815 data-nosnippet>815</a>            <span class="comment">// `lift_fk_constraint` rewrites `related.key = value` (and `!=`)
+<a href=#816 id=816 data-nosnippet>816</a>            // as the same comparison on the foreign key, and rejects a field
+<a href=#817 id=817 data-nosnippet>817</a>            // that is not that key.
+<a href=#818 id=818 data-nosnippet>818</a>            </span>(stmt::Expr::Reference(expr_reference), other)
+<a href=#819 id=819 data-nosnippet>819</a>            | (other, stmt::Expr::Reference(expr_reference))
+<a href=#820 id=820 data-nosnippet>820</a>                <span class="kw">if </span>i.op.is_eq() || i.op.is_ne() =&gt;
+<a href=#821 id=821 data-nosnippet>821</a>            {
+<a href=#822 id=822 data-nosnippet>822</a>                <span class="kw">let </span>field = <span class="self">self
+<a href=#823 id=823 data-nosnippet>823</a>                    </span>.cx
+<a href=#824 id=824 data-nosnippet>824</a>                    .resolve_expr_reference(expr_reference)
+<a href=#825 id=825 data-nosnippet>825</a>                    .as_field_unwrap();
+<a href=#826 id=826 data-nosnippet>826</a>
+<a href=#827 id=827 data-nosnippet>827</a>                <span class="self">self</span>.lift_fk_constraint(field.id, i.op, other);
+<a href=#828 id=828 data-nosnippet>828</a>            }
+<a href=#829 id=829 data-nosnippet>829</a>            <span class="comment">// Ordering comparisons (`author.name &gt; "M"`) and constraints that
+<a href=#830 id=830 data-nosnippet>830</a>            // are not a bare field reference (a projection through an embedded
+<a href=#831 id=831 data-nosnippet>831</a>            // field). Bail to the IN-subquery form so the filter is preserved
+<a href=#832 id=832 data-nosnippet>832</a>            // verbatim; without this, the empty `operands` list silently
+<a href=#833 id=833 data-nosnippet>833</a>            // produced an empty AND (= true) and the subquery returned every
+<a href=#834 id=834 data-nosnippet>834</a>            // row.
+<a href=#835 id=835 data-nosnippet>835</a>            </span><span class="kw">_ </span>=&gt; {
+<a href=#836 id=836 data-nosnippet>836</a>                <span class="self">self</span>.fail = <span class="bool-val">true</span>;
+<a href=#837 id=837 data-nosnippet>837</a>            }
+<a href=#838 id=838 data-nosnippet>838</a>        }
+<a href=#839 id=839 data-nosnippet>839</a>    }
+<a href=#840 id=840 data-nosnippet>840</a>
+<a href=#841 id=841 data-nosnippet>841</a>    <span class="kw">fn </span>lift_fk_constraint(<span class="kw-2">&amp;mut </span><span class="self">self</span>, field: FieldId, op: stmt::BinaryOp, expr: <span class="kw-2">&amp;</span>stmt::Expr) {
+<a href=#842 id=842 data-nosnippet>842</a>        <span class="kw">for </span>(i, fk_field) <span class="kw">in </span><span class="self">self</span>.belongs_to.foreign_key.fields.iter().enumerate() {
+<a href=#843 id=843 data-nosnippet>843</a>            <span class="kw">if </span>fk_field.target == field {
+<a href=#844 id=844 data-nosnippet>844</a>                <span class="kw">if </span><span class="self">self</span>.fk_field_matches[i] {
+<a href=#845 id=845 data-nosnippet>845</a>                    <span class="macro">todo!</span>(<span class="string">"not handled"</span>);
+<a href=#846 id=846 data-nosnippet>846</a>                }
+<a href=#847 id=847 data-nosnippet>847</a>
+<a href=#848 id=848 data-nosnippet>848</a>                <span class="self">self</span>.operands.push(stmt::Expr::binary_op(
+<a href=#849 id=849 data-nosnippet>849</a>                    stmt::Expr::ref_self_field(fk_field.source),
+<a href=#850 id=850 data-nosnippet>850</a>                    op,
+<a href=#851 id=851 data-nosnippet>851</a>                    expr.clone(),
+<a href=#852 id=852 data-nosnippet>852</a>                ));
+<a href=#853 id=853 data-nosnippet>853</a>                <span class="self">self</span>.fk_field_matches[i] = <span class="bool-val">true</span>;
+<a href=#854 id=854 data-nosnippet>854</a>
+<a href=#855 id=855 data-nosnippet>855</a>                <span class="kw">return</span>;
+<a href=#856 id=856 data-nosnippet>856</a>            }
+<a href=#857 id=857 data-nosnippet>857</a>        }
+<a href=#858 id=858 data-nosnippet>858</a>
+<a href=#859 id=859 data-nosnippet>859</a>        <span class="self">self</span>.fail = <span class="bool-val">true</span>;
+<a href=#860 id=860 data-nosnippet>860</a>    }
+<a href=#861 id=861 data-nosnippet>861</a>}
 </code></pre></div></section></main></body></html>

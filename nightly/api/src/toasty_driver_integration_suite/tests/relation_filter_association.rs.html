@@ -181,159 +181,243 @@
 <a href=#181 id=181 data-nosnippet>181</a>    <span class="prelude-val">Ok</span>(())
 <a href=#182 id=182 data-nosnippet>182</a>}
 <a href=#183 id=183 data-nosnippet>183</a>
-<a href=#184 id=184 data-nosnippet>184</a><span class="doccomment">/// Filters through a relation field with `.like()`, e.g. finding profiles
-<a href=#185 id=185 data-nosnippet>185</a>/// whose user's name starts with "al". `LIKE` lowers to `Expr::Like`, not
-<a href=#186 id=186 data-nosnippet>186</a>/// `Expr::BinaryOp`, so the rewrite that turns a relation-path comparison into
-<a href=#187 id=187 data-nosnippet>187</a>/// a foreign-key subquery has to handle it explicitly; without that the query
-<a href=#188 id=188 data-nosnippet>188</a>/// panics.
-<a href=#189 id=189 data-nosnippet>189</a>///
-<a href=#190 id=190 data-nosnippet>190</a>/// Covers both relation directions: `BelongsTo` (child filtered by parent)
-<a href=#191 id=191 data-nosnippet>191</a>/// and `Has` (parent filtered by child).
-<a href=#192 id=192 data-nosnippet>192</a></span><span class="attr">#[driver_test(
-<a href=#193 id=193 data-nosnippet>193</a>    requires(sql),
-<a href=#194 id=194 data-nosnippet>194</a>    scenario(<span class="kw">crate</span>::scenarios::has_one_optional_belongs_to::id_uuid)
-<a href=#195 id=195 data-nosnippet>195</a>)]
-<a href=#196 id=196 data-nosnippet>196</a></span><span class="kw">pub async fn </span>filter_by_relation_field_like(test: <span class="kw-2">&amp;mut </span>Test) -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
-<a href=#197 id=197 data-nosnippet>197</a>    <span class="kw">let </span><span class="kw-2">mut </span>db = setup(test).<span class="kw">await</span>;
-<a href=#198 id=198 data-nosnippet>198</a>
-<a href=#199 id=199 data-nosnippet>199</a>    <span class="macro">toasty::create!</span>(User::[
-<a href=#200 id=200 data-nosnippet>200</a>        { name: <span class="string">"alice"</span>, profile: { bio: <span class="string">"alice's bio" </span>} },
-<a href=#201 id=201 data-nosnippet>201</a>        { name: <span class="string">"bob"</span>,   profile: { bio: <span class="string">"bob's bio" </span>} },
-<a href=#202 id=202 data-nosnippet>202</a>    ])
-<a href=#203 id=203 data-nosnippet>203</a>    .exec(<span class="kw-2">&amp;mut </span>db)
-<a href=#204 id=204 data-nosnippet>204</a>    .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#184 id=184 data-nosnippet>184</a><span class="doccomment">/// A `belongs_to` subquery filter is lifted onto the foreign key only when it
+<a href=#185 id=185 data-nosnippet>185</a>/// is an AND of `=`/`!=` comparisons. Any other node (`LIKE`, `NOT`, `OR`)
+<a href=#186 id=186 data-nosnippet>186</a>/// must keep the whole filter in the subquery rather than be skipped.
+<a href=#187 id=187 data-nosnippet>187</a></span><span class="attr">#[driver_test(requires(sql))]
+<a href=#188 id=188 data-nosnippet>188</a></span><span class="kw">pub async fn </span>filter_by_belongs_to_unliftable_predicate(t: <span class="kw-2">&amp;mut </span>Test) -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
+<a href=#189 id=189 data-nosnippet>189</a>    <span class="attr">#[derive(Debug, toasty::Model)]
+<a href=#190 id=190 data-nosnippet>190</a>    </span><span class="kw">struct </span>Author {
+<a href=#191 id=191 data-nosnippet>191</a>        <span class="attr">#[key]
+<a href=#192 id=192 data-nosnippet>192</a>        #[auto]
+<a href=#193 id=193 data-nosnippet>193</a>        </span>id: uuid::Uuid,
+<a href=#194 id=194 data-nosnippet>194</a>
+<a href=#195 id=195 data-nosnippet>195</a>        name: String,
+<a href=#196 id=196 data-nosnippet>196</a>    }
+<a href=#197 id=197 data-nosnippet>197</a>
+<a href=#198 id=198 data-nosnippet>198</a>    <span class="attr">#[derive(Debug, toasty::Model)]
+<a href=#199 id=199 data-nosnippet>199</a>    </span><span class="kw">struct </span>Post {
+<a href=#200 id=200 data-nosnippet>200</a>        <span class="attr">#[key]
+<a href=#201 id=201 data-nosnippet>201</a>        #[auto]
+<a href=#202 id=202 data-nosnippet>202</a>        </span>id: uuid::Uuid,
+<a href=#203 id=203 data-nosnippet>203</a>
+<a href=#204 id=204 data-nosnippet>204</a>        title: String,
 <a href=#205 id=205 data-nosnippet>205</a>
-<a href=#206 id=206 data-nosnippet>206</a>    <span class="comment">// BelongsTo: filter children by a LIKE on the parent's field.
-<a href=#207 id=207 data-nosnippet>207</a>    </span><span class="kw">let </span>profiles: Vec&lt;Profile&gt; = Profile::filter(Profile::fields().user().name().like(<span class="string">"al%"</span>))
-<a href=#208 id=208 data-nosnippet>208</a>        .exec(<span class="kw-2">&amp;mut </span>db)
-<a href=#209 id=209 data-nosnippet>209</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#210 id=210 data-nosnippet>210</a>    <span class="macro">assert_eq!</span>(
-<a href=#211 id=211 data-nosnippet>211</a>        profiles.iter().map(|p| p.bio.as_str()).collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;(),
-<a href=#212 id=212 data-nosnippet>212</a>        [<span class="string">"alice's bio"</span>]
-<a href=#213 id=213 data-nosnippet>213</a>    );
+<a href=#206 id=206 data-nosnippet>206</a>        <span class="attr">#[index]
+<a href=#207 id=207 data-nosnippet>207</a>        </span>author_id: uuid::Uuid,
+<a href=#208 id=208 data-nosnippet>208</a>
+<a href=#209 id=209 data-nosnippet>209</a>        <span class="attr">#[belongs_to]
+<a href=#210 id=210 data-nosnippet>210</a>        </span>author: toasty::Deferred&lt;Author&gt;,
+<a href=#211 id=211 data-nosnippet>211</a>    }
+<a href=#212 id=212 data-nosnippet>212</a>
+<a href=#213 id=213 data-nosnippet>213</a>    <span class="kw">let </span><span class="kw-2">mut </span>db = t.setup_db(<span class="macro">models!</span>(Author, Post)).<span class="kw">await</span>;
 <a href=#214 id=214 data-nosnippet>214</a>
-<a href=#215 id=215 data-nosnippet>215</a>    <span class="comment">// Has: filter parents by a LIKE on the child's field.
-<a href=#216 id=216 data-nosnippet>216</a>    </span><span class="kw">let </span>users: Vec&lt;User&gt; = User::filter(User::fields().profile().bio().like(<span class="string">"%'s bio"</span>))
-<a href=#217 id=217 data-nosnippet>217</a>        .exec(<span class="kw-2">&amp;mut </span>db)
-<a href=#218 id=218 data-nosnippet>218</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#219 id=219 data-nosnippet>219</a>    <span class="kw">let </span><span class="kw-2">mut </span>names: Vec&lt;<span class="kw">_</span>&gt; = users.iter().map(|u| u.name.as_str()).collect();
-<a href=#220 id=220 data-nosnippet>220</a>    names.sort_unstable();
-<a href=#221 id=221 data-nosnippet>221</a>    <span class="macro">assert_eq!</span>(names, [<span class="string">"alice"</span>, <span class="string">"bob"</span>]);
-<a href=#222 id=222 data-nosnippet>222</a>
-<a href=#223 id=223 data-nosnippet>223</a>    <span class="prelude-val">Ok</span>(())
-<a href=#224 id=224 data-nosnippet>224</a>}
-<a href=#225 id=225 data-nosnippet>225</a>
-<a href=#226 id=226 data-nosnippet>226</a><span class="doccomment">/// Filter through three chained HasOne associations: `A.b.c.name == ...`.
-<a href=#227 id=227 data-nosnippet>227</a></span><span class="attr">#[driver_test(id(ID), requires(sql))]
-<a href=#228 id=228 data-nosnippet>228</a></span><span class="kw">pub async fn </span>filter_by_nested_has_one_chain(t: <span class="kw-2">&amp;mut </span>Test) -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
-<a href=#229 id=229 data-nosnippet>229</a>    <span class="attr">#[derive(Debug, toasty::Model)]
-<a href=#230 id=230 data-nosnippet>230</a>    </span><span class="kw">struct </span>A {
-<a href=#231 id=231 data-nosnippet>231</a>        <span class="attr">#[key]
-<a href=#232 id=232 data-nosnippet>232</a>        #[auto]
-<a href=#233 id=233 data-nosnippet>233</a>        </span>id: ID,
-<a href=#234 id=234 data-nosnippet>234</a>
-<a href=#235 id=235 data-nosnippet>235</a>        label: String,
-<a href=#236 id=236 data-nosnippet>236</a>
-<a href=#237 id=237 data-nosnippet>237</a>        <span class="attr">#[has_one]
-<a href=#238 id=238 data-nosnippet>238</a>        </span>b: toasty::Deferred&lt;<span class="prelude-ty">Option</span>&lt;B&gt;&gt;,
-<a href=#239 id=239 data-nosnippet>239</a>    }
-<a href=#240 id=240 data-nosnippet>240</a>
-<a href=#241 id=241 data-nosnippet>241</a>    <span class="attr">#[derive(Debug, toasty::Model)]
-<a href=#242 id=242 data-nosnippet>242</a>    </span><span class="kw">struct </span>B {
-<a href=#243 id=243 data-nosnippet>243</a>        <span class="attr">#[key]
-<a href=#244 id=244 data-nosnippet>244</a>        #[auto]
-<a href=#245 id=245 data-nosnippet>245</a>        </span>id: ID,
-<a href=#246 id=246 data-nosnippet>246</a>
-<a href=#247 id=247 data-nosnippet>247</a>        <span class="attr">#[unique]
-<a href=#248 id=248 data-nosnippet>248</a>        </span>a_id: <span class="prelude-ty">Option</span>&lt;ID&gt;,
-<a href=#249 id=249 data-nosnippet>249</a>
-<a href=#250 id=250 data-nosnippet>250</a>        <span class="attr">#[belongs_to(key = a_id, references = id)]
-<a href=#251 id=251 data-nosnippet>251</a>        </span>a: toasty::Deferred&lt;<span class="prelude-ty">Option</span>&lt;A&gt;&gt;,
-<a href=#252 id=252 data-nosnippet>252</a>
-<a href=#253 id=253 data-nosnippet>253</a>        <span class="attr">#[has_one]
-<a href=#254 id=254 data-nosnippet>254</a>        </span>c: toasty::Deferred&lt;<span class="prelude-ty">Option</span>&lt;C&gt;&gt;,
-<a href=#255 id=255 data-nosnippet>255</a>    }
-<a href=#256 id=256 data-nosnippet>256</a>
-<a href=#257 id=257 data-nosnippet>257</a>    <span class="attr">#[derive(Debug, toasty::Model)]
-<a href=#258 id=258 data-nosnippet>258</a>    </span><span class="kw">struct </span>C {
-<a href=#259 id=259 data-nosnippet>259</a>        <span class="attr">#[key]
-<a href=#260 id=260 data-nosnippet>260</a>        #[auto]
-<a href=#261 id=261 data-nosnippet>261</a>        </span>id: ID,
-<a href=#262 id=262 data-nosnippet>262</a>
-<a href=#263 id=263 data-nosnippet>263</a>        name: String,
+<a href=#215 id=215 data-nosnippet>215</a>    <span class="kw">let </span>ann = <span class="macro">toasty::create!</span>(Author { name: <span class="string">"ann" </span>})
+<a href=#216 id=216 data-nosnippet>216</a>        .exec(<span class="kw-2">&amp;mut </span>db)
+<a href=#217 id=217 data-nosnippet>217</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#218 id=218 data-nosnippet>218</a>    <span class="kw">let </span>mia = <span class="macro">toasty::create!</span>(Author { name: <span class="string">"mia" </span>})
+<a href=#219 id=219 data-nosnippet>219</a>        .exec(<span class="kw-2">&amp;mut </span>db)
+<a href=#220 id=220 data-nosnippet>220</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#221 id=221 data-nosnippet>221</a>
+<a href=#222 id=222 data-nosnippet>222</a>    <span class="macro">toasty::create!</span>(Post::[
+<a href=#223 id=223 data-nosnippet>223</a>        { title: <span class="string">"ann-1"</span>, author: <span class="kw-2">&amp;</span>ann },
+<a href=#224 id=224 data-nosnippet>224</a>        { title: <span class="string">"mia-1"</span>, author: <span class="kw-2">&amp;</span>mia },
+<a href=#225 id=225 data-nosnippet>225</a>    ])
+<a href=#226 id=226 data-nosnippet>226</a>    .exec(<span class="kw-2">&amp;mut </span>db)
+<a href=#227 id=227 data-nosnippet>227</a>    .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#228 id=228 data-nosnippet>228</a>
+<a href=#229 id=229 data-nosnippet>229</a>    <span class="comment">// `LIKE` next to a key equality: skipping the `LIKE` would return ann-1.
+<a href=#230 id=230 data-nosnippet>230</a>    </span><span class="kw">let </span>posts = Post::filter(
+<a href=#231 id=231 data-nosnippet>231</a>        Post::fields().author().in_query(Author::filter(
+<a href=#232 id=232 data-nosnippet>232</a>            Author::fields()
+<a href=#233 id=233 data-nosnippet>233</a>                .id()
+<a href=#234 id=234 data-nosnippet>234</a>                .eq(ann.id)
+<a href=#235 id=235 data-nosnippet>235</a>                .and(Author::fields().name().like(<span class="string">"z%"</span>)),
+<a href=#236 id=236 data-nosnippet>236</a>        )),
+<a href=#237 id=237 data-nosnippet>237</a>    )
+<a href=#238 id=238 data-nosnippet>238</a>    .exec(<span class="kw-2">&amp;mut </span>db)
+<a href=#239 id=239 data-nosnippet>239</a>    .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#240 id=240 data-nosnippet>240</a>    <span class="macro">assert_struct!</span>(posts, []);
+<a href=#241 id=241 data-nosnippet>241</a>
+<a href=#242 id=242 data-nosnippet>242</a>    <span class="comment">// `NOT` around a key equality: lifting the inner `=` would return ann-1.
+<a href=#243 id=243 data-nosnippet>243</a>    </span><span class="kw">let </span>posts = Post::filter(
+<a href=#244 id=244 data-nosnippet>244</a>        Post::fields()
+<a href=#245 id=245 data-nosnippet>245</a>            .author()
+<a href=#246 id=246 data-nosnippet>246</a>            .in_query(Author::filter(Author::fields().id().eq(ann.id).not())),
+<a href=#247 id=247 data-nosnippet>247</a>    )
+<a href=#248 id=248 data-nosnippet>248</a>    .exec(<span class="kw-2">&amp;mut </span>db)
+<a href=#249 id=249 data-nosnippet>249</a>    .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#250 id=250 data-nosnippet>250</a>    <span class="macro">assert_struct!</span>(posts, #({ title: <span class="string">"mia-1" </span>}));
+<a href=#251 id=251 data-nosnippet>251</a>
+<a href=#252 id=252 data-nosnippet>252</a>    <span class="comment">// `OR` of key equalities: must not be treated as an AND.
+<a href=#253 id=253 data-nosnippet>253</a>    </span><span class="kw">let </span>posts = Post::filter(
+<a href=#254 id=254 data-nosnippet>254</a>        Post::fields().author().in_query(Author::filter(
+<a href=#255 id=255 data-nosnippet>255</a>            Author::fields()
+<a href=#256 id=256 data-nosnippet>256</a>                .id()
+<a href=#257 id=257 data-nosnippet>257</a>                .eq(ann.id)
+<a href=#258 id=258 data-nosnippet>258</a>                .or(Author::fields().id().eq(mia.id)),
+<a href=#259 id=259 data-nosnippet>259</a>        )),
+<a href=#260 id=260 data-nosnippet>260</a>    )
+<a href=#261 id=261 data-nosnippet>261</a>    .exec(<span class="kw-2">&amp;mut </span>db)
+<a href=#262 id=262 data-nosnippet>262</a>    .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#263 id=263 data-nosnippet>263</a>    <span class="macro">assert_struct!</span>(posts, #({ title: <span class="string">"ann-1" </span>}, { title: <span class="string">"mia-1" </span>}));
 <a href=#264 id=264 data-nosnippet>264</a>
-<a href=#265 id=265 data-nosnippet>265</a>        <span class="attr">#[unique]
-<a href=#266 id=266 data-nosnippet>266</a>        </span>b_id: <span class="prelude-ty">Option</span>&lt;ID&gt;,
+<a href=#265 id=265 data-nosnippet>265</a>    <span class="prelude-val">Ok</span>(())
+<a href=#266 id=266 data-nosnippet>266</a>}
 <a href=#267 id=267 data-nosnippet>267</a>
-<a href=#268 id=268 data-nosnippet>268</a>        <span class="attr">#[belongs_to(key = b_id, references = id)]
-<a href=#269 id=269 data-nosnippet>269</a>        </span>b: toasty::Deferred&lt;<span class="prelude-ty">Option</span>&lt;B&gt;&gt;,
-<a href=#270 id=270 data-nosnippet>270</a>    }
-<a href=#271 id=271 data-nosnippet>271</a>
-<a href=#272 id=272 data-nosnippet>272</a>    <span class="kw">let </span><span class="kw-2">mut </span>db = t.setup_db(<span class="macro">models!</span>(A, B, C)).<span class="kw">await</span>;
-<a href=#273 id=273 data-nosnippet>273</a>
-<a href=#274 id=274 data-nosnippet>274</a>    <span class="macro">toasty::create!</span>(A::[
-<a href=#275 id=275 data-nosnippet>275</a>        { label: <span class="string">"match"</span>,    b: { c: { name: <span class="string">"target" </span>} } },
-<a href=#276 id=276 data-nosnippet>276</a>        { label: <span class="string">"no-match"</span>, b: { c: { name: <span class="string">"other" </span>} } },
-<a href=#277 id=277 data-nosnippet>277</a>    ])
-<a href=#278 id=278 data-nosnippet>278</a>    .exec(<span class="kw-2">&amp;mut </span>db)
-<a href=#279 id=279 data-nosnippet>279</a>    .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#280 id=280 data-nosnippet>280</a>
-<a href=#281 id=281 data-nosnippet>281</a>    <span class="kw">let </span>results: Vec&lt;A&gt; = A::filter(A::fields().b().c().name().eq(<span class="string">"target"</span>))
-<a href=#282 id=282 data-nosnippet>282</a>        .exec(<span class="kw-2">&amp;mut </span>db)
-<a href=#283 id=283 data-nosnippet>283</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#284 id=284 data-nosnippet>284</a>    <span class="macro">assert_eq!</span>(
-<a href=#285 id=285 data-nosnippet>285</a>        results.iter().map(|a| a.label.as_str()).collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;(),
-<a href=#286 id=286 data-nosnippet>286</a>        [<span class="string">"match"</span>]
-<a href=#287 id=287 data-nosnippet>287</a>    );
-<a href=#288 id=288 data-nosnippet>288</a>
-<a href=#289 id=289 data-nosnippet>289</a>    <span class="prelude-val">Ok</span>(())
-<a href=#290 id=290 data-nosnippet>290</a>}
-<a href=#291 id=291 data-nosnippet>291</a>
-<a href=#292 id=292 data-nosnippet>292</a><span class="doccomment">/// Filter through `BelongsTo → HasMany` with `.any()` — the queried model's
-<a href=#293 id=293 data-nosnippet>293</a>/// parent owns a collection, and the filter is a quantifier over that
-<a href=#294 id=294 data-nosnippet>294</a>/// collection (here, "sibling" todos sharing the same category).
-<a href=#295 id=295 data-nosnippet>295</a>///
-<a href=#296 id=296 data-nosnippet>296</a>/// Path `todo.category.todos.any(title == "salad")` lowers to an
-<a href=#297 id=297 data-nosnippet>297</a>/// `Expr::InSubquery` whose LHS is an `Expr::Project` through the
-<a href=#298 id=298 data-nosnippet>298</a>/// `BelongsTo`. Single-hop `parent.children.any(...)` already lifts (see
-<a href=#299 id=299 data-nosnippet>299</a>/// `relation_has_many_filter::filter_parent_by_child_field`); previously the
-<a href=#300 id=300 data-nosnippet>300</a>/// `BelongsTo`-then-`HasMany` chain hit a `todo!()` in
-<a href=#301 id=301 data-nosnippet>301</a>/// `LiftInSubquery::lift_in_subquery`.
-<a href=#302 id=302 data-nosnippet>302</a></span><span class="attr">#[driver_test(requires(sql), scenario(<span class="kw">crate</span>::scenarios::has_many_multi_relation))]
-<a href=#303 id=303 data-nosnippet>303</a></span><span class="kw">pub async fn </span>filter_by_belongs_to_has_many_any(test: <span class="kw-2">&amp;mut </span>Test) -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
-<a href=#304 id=304 data-nosnippet>304</a>    <span class="kw">let </span><span class="kw-2">mut </span>db = setup(test).<span class="kw">await</span>;
-<a href=#305 id=305 data-nosnippet>305</a>
-<a href=#306 id=306 data-nosnippet>306</a>    <span class="kw">let </span>food = <span class="macro">toasty::create!</span>(Category { name: <span class="string">"food" </span>})
-<a href=#307 id=307 data-nosnippet>307</a>        .exec(<span class="kw-2">&amp;mut </span>db)
-<a href=#308 id=308 data-nosnippet>308</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#309 id=309 data-nosnippet>309</a>    <span class="kw">let </span>drink = <span class="macro">toasty::create!</span>(Category { name: <span class="string">"drink" </span>})
-<a href=#310 id=310 data-nosnippet>310</a>        .exec(<span class="kw-2">&amp;mut </span>db)
-<a href=#311 id=311 data-nosnippet>311</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#312 id=312 data-nosnippet>312</a>    <span class="kw">let </span>user = <span class="macro">toasty::create!</span>(User { name: <span class="string">"Anchovy" </span>})
-<a href=#313 id=313 data-nosnippet>313</a>        .exec(<span class="kw-2">&amp;mut </span>db)
-<a href=#314 id=314 data-nosnippet>314</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#315 id=315 data-nosnippet>315</a>
-<a href=#316 id=316 data-nosnippet>316</a>    <span class="macro">toasty::create!</span>(Todo::[
-<a href=#317 id=317 data-nosnippet>317</a>        { title: <span class="string">"salad"</span>, user: <span class="kw-2">&amp;</span>user, category: <span class="kw-2">&amp;</span>food  },
-<a href=#318 id=318 data-nosnippet>318</a>        { title: <span class="string">"sushi"</span>, user: <span class="kw-2">&amp;</span>user, category: <span class="kw-2">&amp;</span>food  },
-<a href=#319 id=319 data-nosnippet>319</a>        { title: <span class="string">"tea"</span>,   user: <span class="kw-2">&amp;</span>user, category: <span class="kw-2">&amp;</span>drink },
-<a href=#320 id=320 data-nosnippet>320</a>    ])
-<a href=#321 id=321 data-nosnippet>321</a>    .exec(<span class="kw-2">&amp;mut </span>db)
-<a href=#322 id=322 data-nosnippet>322</a>    .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#323 id=323 data-nosnippet>323</a>
-<a href=#324 id=324 data-nosnippet>324</a>    <span class="comment">// Todos whose category has at least one todo titled "salad" — i.e.,
-<a href=#325 id=325 data-nosnippet>325</a>    // every todo in the "food" category.
-<a href=#326 id=326 data-nosnippet>326</a>    </span><span class="kw">let </span>todos: Vec&lt;Todo&gt; = Todo::filter(
-<a href=#327 id=327 data-nosnippet>327</a>        Todo::fields()
-<a href=#328 id=328 data-nosnippet>328</a>            .category()
-<a href=#329 id=329 data-nosnippet>329</a>            .todos()
-<a href=#330 id=330 data-nosnippet>330</a>            .any(Todo::fields().title().eq(<span class="string">"salad"</span>)),
-<a href=#331 id=331 data-nosnippet>331</a>    )
-<a href=#332 id=332 data-nosnippet>332</a>    .exec(<span class="kw-2">&amp;mut </span>db)
-<a href=#333 id=333 data-nosnippet>333</a>    .<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#334 id=334 data-nosnippet>334</a>
-<a href=#335 id=335 data-nosnippet>335</a>    <span class="macro">assert_eq_unordered!</span>(todos.iter().map(|t| <span class="kw-2">&amp;</span>t.title[..]), [<span class="string">"salad"</span>, <span class="string">"sushi"</span>]);
+<a href=#268 id=268 data-nosnippet>268</a><span class="doccomment">/// Filters through a relation field with `.like()`, e.g. finding profiles
+<a href=#269 id=269 data-nosnippet>269</a>/// whose user's name starts with "al". `LIKE` lowers to `Expr::Like`, not
+<a href=#270 id=270 data-nosnippet>270</a>/// `Expr::BinaryOp`, so the rewrite that turns a relation-path comparison into
+<a href=#271 id=271 data-nosnippet>271</a>/// a foreign-key subquery has to handle it explicitly; without that the query
+<a href=#272 id=272 data-nosnippet>272</a>/// panics.
+<a href=#273 id=273 data-nosnippet>273</a>///
+<a href=#274 id=274 data-nosnippet>274</a>/// Covers both relation directions: `BelongsTo` (child filtered by parent)
+<a href=#275 id=275 data-nosnippet>275</a>/// and `Has` (parent filtered by child).
+<a href=#276 id=276 data-nosnippet>276</a></span><span class="attr">#[driver_test(
+<a href=#277 id=277 data-nosnippet>277</a>    requires(sql),
+<a href=#278 id=278 data-nosnippet>278</a>    scenario(<span class="kw">crate</span>::scenarios::has_one_optional_belongs_to::id_uuid)
+<a href=#279 id=279 data-nosnippet>279</a>)]
+<a href=#280 id=280 data-nosnippet>280</a></span><span class="kw">pub async fn </span>filter_by_relation_field_like(test: <span class="kw-2">&amp;mut </span>Test) -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
+<a href=#281 id=281 data-nosnippet>281</a>    <span class="kw">let </span><span class="kw-2">mut </span>db = setup(test).<span class="kw">await</span>;
+<a href=#282 id=282 data-nosnippet>282</a>
+<a href=#283 id=283 data-nosnippet>283</a>    <span class="macro">toasty::create!</span>(User::[
+<a href=#284 id=284 data-nosnippet>284</a>        { name: <span class="string">"alice"</span>, profile: { bio: <span class="string">"alice's bio" </span>} },
+<a href=#285 id=285 data-nosnippet>285</a>        { name: <span class="string">"bob"</span>,   profile: { bio: <span class="string">"bob's bio" </span>} },
+<a href=#286 id=286 data-nosnippet>286</a>    ])
+<a href=#287 id=287 data-nosnippet>287</a>    .exec(<span class="kw-2">&amp;mut </span>db)
+<a href=#288 id=288 data-nosnippet>288</a>    .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#289 id=289 data-nosnippet>289</a>
+<a href=#290 id=290 data-nosnippet>290</a>    <span class="comment">// BelongsTo: filter children by a LIKE on the parent's field.
+<a href=#291 id=291 data-nosnippet>291</a>    </span><span class="kw">let </span>profiles: Vec&lt;Profile&gt; = Profile::filter(Profile::fields().user().name().like(<span class="string">"al%"</span>))
+<a href=#292 id=292 data-nosnippet>292</a>        .exec(<span class="kw-2">&amp;mut </span>db)
+<a href=#293 id=293 data-nosnippet>293</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#294 id=294 data-nosnippet>294</a>    <span class="macro">assert_eq!</span>(
+<a href=#295 id=295 data-nosnippet>295</a>        profiles.iter().map(|p| p.bio.as_str()).collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;(),
+<a href=#296 id=296 data-nosnippet>296</a>        [<span class="string">"alice's bio"</span>]
+<a href=#297 id=297 data-nosnippet>297</a>    );
+<a href=#298 id=298 data-nosnippet>298</a>
+<a href=#299 id=299 data-nosnippet>299</a>    <span class="comment">// Has: filter parents by a LIKE on the child's field.
+<a href=#300 id=300 data-nosnippet>300</a>    </span><span class="kw">let </span>users: Vec&lt;User&gt; = User::filter(User::fields().profile().bio().like(<span class="string">"%'s bio"</span>))
+<a href=#301 id=301 data-nosnippet>301</a>        .exec(<span class="kw-2">&amp;mut </span>db)
+<a href=#302 id=302 data-nosnippet>302</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#303 id=303 data-nosnippet>303</a>    <span class="kw">let </span><span class="kw-2">mut </span>names: Vec&lt;<span class="kw">_</span>&gt; = users.iter().map(|u| u.name.as_str()).collect();
+<a href=#304 id=304 data-nosnippet>304</a>    names.sort_unstable();
+<a href=#305 id=305 data-nosnippet>305</a>    <span class="macro">assert_eq!</span>(names, [<span class="string">"alice"</span>, <span class="string">"bob"</span>]);
+<a href=#306 id=306 data-nosnippet>306</a>
+<a href=#307 id=307 data-nosnippet>307</a>    <span class="prelude-val">Ok</span>(())
+<a href=#308 id=308 data-nosnippet>308</a>}
+<a href=#309 id=309 data-nosnippet>309</a>
+<a href=#310 id=310 data-nosnippet>310</a><span class="doccomment">/// Filter through three chained HasOne associations: `A.b.c.name == ...`.
+<a href=#311 id=311 data-nosnippet>311</a></span><span class="attr">#[driver_test(id(ID), requires(sql))]
+<a href=#312 id=312 data-nosnippet>312</a></span><span class="kw">pub async fn </span>filter_by_nested_has_one_chain(t: <span class="kw-2">&amp;mut </span>Test) -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
+<a href=#313 id=313 data-nosnippet>313</a>    <span class="attr">#[derive(Debug, toasty::Model)]
+<a href=#314 id=314 data-nosnippet>314</a>    </span><span class="kw">struct </span>A {
+<a href=#315 id=315 data-nosnippet>315</a>        <span class="attr">#[key]
+<a href=#316 id=316 data-nosnippet>316</a>        #[auto]
+<a href=#317 id=317 data-nosnippet>317</a>        </span>id: ID,
+<a href=#318 id=318 data-nosnippet>318</a>
+<a href=#319 id=319 data-nosnippet>319</a>        label: String,
+<a href=#320 id=320 data-nosnippet>320</a>
+<a href=#321 id=321 data-nosnippet>321</a>        <span class="attr">#[has_one]
+<a href=#322 id=322 data-nosnippet>322</a>        </span>b: toasty::Deferred&lt;<span class="prelude-ty">Option</span>&lt;B&gt;&gt;,
+<a href=#323 id=323 data-nosnippet>323</a>    }
+<a href=#324 id=324 data-nosnippet>324</a>
+<a href=#325 id=325 data-nosnippet>325</a>    <span class="attr">#[derive(Debug, toasty::Model)]
+<a href=#326 id=326 data-nosnippet>326</a>    </span><span class="kw">struct </span>B {
+<a href=#327 id=327 data-nosnippet>327</a>        <span class="attr">#[key]
+<a href=#328 id=328 data-nosnippet>328</a>        #[auto]
+<a href=#329 id=329 data-nosnippet>329</a>        </span>id: ID,
+<a href=#330 id=330 data-nosnippet>330</a>
+<a href=#331 id=331 data-nosnippet>331</a>        <span class="attr">#[unique]
+<a href=#332 id=332 data-nosnippet>332</a>        </span>a_id: <span class="prelude-ty">Option</span>&lt;ID&gt;,
+<a href=#333 id=333 data-nosnippet>333</a>
+<a href=#334 id=334 data-nosnippet>334</a>        <span class="attr">#[belongs_to(key = a_id, references = id)]
+<a href=#335 id=335 data-nosnippet>335</a>        </span>a: toasty::Deferred&lt;<span class="prelude-ty">Option</span>&lt;A&gt;&gt;,
 <a href=#336 id=336 data-nosnippet>336</a>
-<a href=#337 id=337 data-nosnippet>337</a>    <span class="prelude-val">Ok</span>(())
-<a href=#338 id=338 data-nosnippet>338</a>}
+<a href=#337 id=337 data-nosnippet>337</a>        <span class="attr">#[has_one]
+<a href=#338 id=338 data-nosnippet>338</a>        </span>c: toasty::Deferred&lt;<span class="prelude-ty">Option</span>&lt;C&gt;&gt;,
+<a href=#339 id=339 data-nosnippet>339</a>    }
+<a href=#340 id=340 data-nosnippet>340</a>
+<a href=#341 id=341 data-nosnippet>341</a>    <span class="attr">#[derive(Debug, toasty::Model)]
+<a href=#342 id=342 data-nosnippet>342</a>    </span><span class="kw">struct </span>C {
+<a href=#343 id=343 data-nosnippet>343</a>        <span class="attr">#[key]
+<a href=#344 id=344 data-nosnippet>344</a>        #[auto]
+<a href=#345 id=345 data-nosnippet>345</a>        </span>id: ID,
+<a href=#346 id=346 data-nosnippet>346</a>
+<a href=#347 id=347 data-nosnippet>347</a>        name: String,
+<a href=#348 id=348 data-nosnippet>348</a>
+<a href=#349 id=349 data-nosnippet>349</a>        <span class="attr">#[unique]
+<a href=#350 id=350 data-nosnippet>350</a>        </span>b_id: <span class="prelude-ty">Option</span>&lt;ID&gt;,
+<a href=#351 id=351 data-nosnippet>351</a>
+<a href=#352 id=352 data-nosnippet>352</a>        <span class="attr">#[belongs_to(key = b_id, references = id)]
+<a href=#353 id=353 data-nosnippet>353</a>        </span>b: toasty::Deferred&lt;<span class="prelude-ty">Option</span>&lt;B&gt;&gt;,
+<a href=#354 id=354 data-nosnippet>354</a>    }
+<a href=#355 id=355 data-nosnippet>355</a>
+<a href=#356 id=356 data-nosnippet>356</a>    <span class="kw">let </span><span class="kw-2">mut </span>db = t.setup_db(<span class="macro">models!</span>(A, B, C)).<span class="kw">await</span>;
+<a href=#357 id=357 data-nosnippet>357</a>
+<a href=#358 id=358 data-nosnippet>358</a>    <span class="macro">toasty::create!</span>(A::[
+<a href=#359 id=359 data-nosnippet>359</a>        { label: <span class="string">"match"</span>,    b: { c: { name: <span class="string">"target" </span>} } },
+<a href=#360 id=360 data-nosnippet>360</a>        { label: <span class="string">"no-match"</span>, b: { c: { name: <span class="string">"other" </span>} } },
+<a href=#361 id=361 data-nosnippet>361</a>    ])
+<a href=#362 id=362 data-nosnippet>362</a>    .exec(<span class="kw-2">&amp;mut </span>db)
+<a href=#363 id=363 data-nosnippet>363</a>    .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#364 id=364 data-nosnippet>364</a>
+<a href=#365 id=365 data-nosnippet>365</a>    <span class="kw">let </span>results: Vec&lt;A&gt; = A::filter(A::fields().b().c().name().eq(<span class="string">"target"</span>))
+<a href=#366 id=366 data-nosnippet>366</a>        .exec(<span class="kw-2">&amp;mut </span>db)
+<a href=#367 id=367 data-nosnippet>367</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#368 id=368 data-nosnippet>368</a>    <span class="macro">assert_eq!</span>(
+<a href=#369 id=369 data-nosnippet>369</a>        results.iter().map(|a| a.label.as_str()).collect::&lt;Vec&lt;<span class="kw">_</span>&gt;&gt;(),
+<a href=#370 id=370 data-nosnippet>370</a>        [<span class="string">"match"</span>]
+<a href=#371 id=371 data-nosnippet>371</a>    );
+<a href=#372 id=372 data-nosnippet>372</a>
+<a href=#373 id=373 data-nosnippet>373</a>    <span class="prelude-val">Ok</span>(())
+<a href=#374 id=374 data-nosnippet>374</a>}
+<a href=#375 id=375 data-nosnippet>375</a>
+<a href=#376 id=376 data-nosnippet>376</a><span class="doccomment">/// Filter through `BelongsTo → HasMany` with `.any()` — the queried model's
+<a href=#377 id=377 data-nosnippet>377</a>/// parent owns a collection, and the filter is a quantifier over that
+<a href=#378 id=378 data-nosnippet>378</a>/// collection (here, "sibling" todos sharing the same category).
+<a href=#379 id=379 data-nosnippet>379</a>///
+<a href=#380 id=380 data-nosnippet>380</a>/// Path `todo.category.todos.any(title == "salad")` lowers to an
+<a href=#381 id=381 data-nosnippet>381</a>/// `Expr::InSubquery` whose LHS is an `Expr::Project` through the
+<a href=#382 id=382 data-nosnippet>382</a>/// `BelongsTo`. Single-hop `parent.children.any(...)` already lifts (see
+<a href=#383 id=383 data-nosnippet>383</a>/// `relation_has_many_filter::filter_parent_by_child_field`); previously the
+<a href=#384 id=384 data-nosnippet>384</a>/// `BelongsTo`-then-`HasMany` chain hit a `todo!()` in
+<a href=#385 id=385 data-nosnippet>385</a>/// `LiftInSubquery::lift_in_subquery`.
+<a href=#386 id=386 data-nosnippet>386</a></span><span class="attr">#[driver_test(requires(sql), scenario(<span class="kw">crate</span>::scenarios::has_many_multi_relation))]
+<a href=#387 id=387 data-nosnippet>387</a></span><span class="kw">pub async fn </span>filter_by_belongs_to_has_many_any(test: <span class="kw-2">&amp;mut </span>Test) -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
+<a href=#388 id=388 data-nosnippet>388</a>    <span class="kw">let </span><span class="kw-2">mut </span>db = setup(test).<span class="kw">await</span>;
+<a href=#389 id=389 data-nosnippet>389</a>
+<a href=#390 id=390 data-nosnippet>390</a>    <span class="kw">let </span>food = <span class="macro">toasty::create!</span>(Category { name: <span class="string">"food" </span>})
+<a href=#391 id=391 data-nosnippet>391</a>        .exec(<span class="kw-2">&amp;mut </span>db)
+<a href=#392 id=392 data-nosnippet>392</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#393 id=393 data-nosnippet>393</a>    <span class="kw">let </span>drink = <span class="macro">toasty::create!</span>(Category { name: <span class="string">"drink" </span>})
+<a href=#394 id=394 data-nosnippet>394</a>        .exec(<span class="kw-2">&amp;mut </span>db)
+<a href=#395 id=395 data-nosnippet>395</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#396 id=396 data-nosnippet>396</a>    <span class="kw">let </span>user = <span class="macro">toasty::create!</span>(User { name: <span class="string">"Anchovy" </span>})
+<a href=#397 id=397 data-nosnippet>397</a>        .exec(<span class="kw-2">&amp;mut </span>db)
+<a href=#398 id=398 data-nosnippet>398</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#399 id=399 data-nosnippet>399</a>
+<a href=#400 id=400 data-nosnippet>400</a>    <span class="macro">toasty::create!</span>(Todo::[
+<a href=#401 id=401 data-nosnippet>401</a>        { title: <span class="string">"salad"</span>, user: <span class="kw-2">&amp;</span>user, category: <span class="kw-2">&amp;</span>food  },
+<a href=#402 id=402 data-nosnippet>402</a>        { title: <span class="string">"sushi"</span>, user: <span class="kw-2">&amp;</span>user, category: <span class="kw-2">&amp;</span>food  },
+<a href=#403 id=403 data-nosnippet>403</a>        { title: <span class="string">"tea"</span>,   user: <span class="kw-2">&amp;</span>user, category: <span class="kw-2">&amp;</span>drink },
+<a href=#404 id=404 data-nosnippet>404</a>    ])
+<a href=#405 id=405 data-nosnippet>405</a>    .exec(<span class="kw-2">&amp;mut </span>db)
+<a href=#406 id=406 data-nosnippet>406</a>    .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#407 id=407 data-nosnippet>407</a>
+<a href=#408 id=408 data-nosnippet>408</a>    <span class="comment">// Todos whose category has at least one todo titled "salad" — i.e.,
+<a href=#409 id=409 data-nosnippet>409</a>    // every todo in the "food" category.
+<a href=#410 id=410 data-nosnippet>410</a>    </span><span class="kw">let </span>todos: Vec&lt;Todo&gt; = Todo::filter(
+<a href=#411 id=411 data-nosnippet>411</a>        Todo::fields()
+<a href=#412 id=412 data-nosnippet>412</a>            .category()
+<a href=#413 id=413 data-nosnippet>413</a>            .todos()
+<a href=#414 id=414 data-nosnippet>414</a>            .any(Todo::fields().title().eq(<span class="string">"salad"</span>)),
+<a href=#415 id=415 data-nosnippet>415</a>    )
+<a href=#416 id=416 data-nosnippet>416</a>    .exec(<span class="kw-2">&amp;mut </span>db)
+<a href=#417 id=417 data-nosnippet>417</a>    .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#418 id=418 data-nosnippet>418</a>
+<a href=#419 id=419 data-nosnippet>419</a>    <span class="macro">assert_eq_unordered!</span>(todos.iter().map(|t| <span class="kw-2">&amp;</span>t.title[..]), [<span class="string">"salad"</span>, <span class="string">"sushi"</span>]);
+<a href=#420 id=420 data-nosnippet>420</a>
+<a href=#421 id=421 data-nosnippet>421</a>    <span class="prelude-val">Ok</span>(())
+<a href=#422 id=422 data-nosnippet>422</a>}
 </code></pre></div></section></main></body></html>
