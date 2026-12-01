@@ -89,8 +89,7 @@ impl Exec<'_> {
 
         // Short circuit if we can statically determine there are no results
         if let stmt::Statement::Query(query) = &stmt
-            && let stmt::ExprSet::Values(values) = &query.body
-            && values.is_empty()
+            && query.body.is_empty()
         {
             assert_eq!(action.conditional, ConditionalOutput::None);
 

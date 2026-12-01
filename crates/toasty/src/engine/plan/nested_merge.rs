@@ -287,8 +287,7 @@ impl NestedMergePlanner<'_> {
                         let child_stmt_state = &hir[child_stmt_id];
                         let child_stmt = child_stmt_state.stmt.as_deref().unwrap();
                         if let stmt::Statement::Query(query) = child_stmt
-                            && let stmt::ExprSet::Values(values) = &query.body
-                            && values.is_empty()
+                            && query.body.is_empty()
                         {
                             *expr = if query.single {
                                 stmt::Expr::null()

@@ -9,8 +9,17 @@ impl Simplify<'_> {
             return;
         }
 
-        if self.stmt_query_is_empty(stmt) {
-            stmt.body = stmt::ExprSet::Values(Default::default());
+        // A select whose source rows are provably empty is marked with a
+        // `false` filter rather than replaced. Its source and returning stay
+        // intact for later phases (back-refs, `COUNT(*)`), and the planner
+        // folds it to a constant without a database round trip.
+        if let stmt::ExprSet::Select(select) = &mut stmt.body
+            && self.stmt_select_is_empty(select)
+        {
+            select.filter.set(false);
+        }
+
+        if stmt.body.is_empty() {
             stmt.order_by = None;
             stmt.limit = None;
         }
@@ -18,12 +27,15 @@ impl Simplify<'_> {
 
     pub(super) fn stmt_query_is_empty(&self, query: &stmt::Query) -> bool {
         match &query.body {
-            stmt::ExprSet::Values(values) => values.is_empty(),
-            stmt::ExprSet::Select(select) => self.stmt_select_is_empty(select),
-            _ => false,
+            stmt::ExprSet::Select(select) => {
+                self.stmt_select_is_empty(select) && !select.returning.is_aggregate()
+            }
+            body => body.is_empty(),
         }
     }
 
+    /// Returns `true` if the select's source rows are provably empty. The
+    /// select itself may still produce a row when it returns an aggregate.
     pub(super) fn stmt_select_is_empty(&self, select: &stmt::Select) -> bool {
         // Only check table sources (lowered queries)
         let stmt::Source::Table(source_table) = &select.source else {
@@ -71,14 +83,9 @@ impl Simplify<'_> {
 
     fn table_ref_is_empty_values(&self, table_ref: &stmt::TableRef) -> bool {
         match table_ref {
-            stmt::TableRef::Derived(derived) => {
-                // Check if the derived table is empty VALUES. Inner queries
-                // would have already been simplified, so we only need to check
-                // for empty values here.
-                matches!(&derived.subquery.body,
-                    stmt::ExprSet::Values(values) if values.is_empty()
-                )
-            }
+            // Inner queries have already been simplified, so an empty one is
+            // already in canonical form.
+            stmt::TableRef::Derived(derived) => derived.subquery.body.is_empty(),
             _ => false,
         }
     }
