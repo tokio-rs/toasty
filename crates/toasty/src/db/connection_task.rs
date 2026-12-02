@@ -106,6 +106,7 @@ impl ConnectionHandle {
             engine,
             in_rx,
             sweep_waker,
+            discard_connection: false,
         };
         let join_handle = tokio::spawn(task.run());
         Self { in_tx, join_handle }
@@ -129,12 +130,16 @@ impl std::fmt::Debug for ConnectionHandle {
 
 /// Owns one database connection and serializes operations against it.
 /// Spawned by [`ConnectionHandle::spawn`]; runs until `in_rx` closes
-/// (sender side dropped) or the connection reports `is_valid() == false`.
+/// (sender side dropped), the connection reports `is_valid() == false`, or
+/// the engine sets `discard_connection`.
 struct ConnectionTask {
     connection: Box<dyn Connection>,
     engine: Engine,
     in_rx: mpsc::UnboundedReceiver<ConnectionOperation>,
     sweep_waker: Arc<SweepWaker>,
+    /// Set by the engine when the connection may still be inside a
+    /// transaction it could not end.
+    discard_connection: bool,
 }
 
 impl ConnectionTask {
@@ -226,7 +231,12 @@ impl ConnectionTask {
         let single = stmt.is_single();
         let mut response = self
             .engine
-            .exec(&mut *self.connection, stmt, in_transaction)
+            .exec(
+                &mut *self.connection,
+                stmt,
+                in_transaction,
+                &mut self.discard_connection,
+            )
             .await?;
         response.values.buffer().await?;
 
@@ -246,8 +256,9 @@ impl ConnectionTask {
     }
 
     /// Send `result` to the caller, but if the connection reported
-    /// invalid during the op, close `in_rx` *first* so the mpsc transitions
-    /// to closed synchronously. A consumer woken by the response that then
+    /// invalid during the op (or the engine set `discard_connection`),
+    /// close `in_rx` *first* so the mpsc transitions to closed
+    /// synchronously. A consumer woken by the response that then
     /// re-enters the pool sees `in_tx.is_closed() == true` in
     /// `Manager::recycle` and the slot is evicted — no race with this
     /// task's exit. Returns whether the task should keep running.
@@ -259,11 +270,11 @@ impl ConnectionTask {
     /// event), and catching the rest eagerly turns a multi-second
     /// recovery window into one round-trip per idle slot.
     fn respond<T>(&mut self, tx: oneshot::Sender<T>, result: T) -> bool {
-        if self.connection.is_valid() {
+        if self.connection.is_valid() && !self.discard_connection {
             let _ = tx.send(result);
             true
         } else {
-            tracing::debug!("connection reported invalid; closing channel and exiting");
+            tracing::debug!("connection invalid or discarded; closing channel and exiting");
             self.in_rx.close();
             self.sweep_waker.wake();
             let _ = tx.send(result);
