@@ -1636,7 +1636,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1663,7 +1663,7 @@ dependencies = [
 name = "example-cms-article-fields"
 version = "0.1.0"
 dependencies = [
- "jiff",
+ "jiff 1.1.0",
  "serde",
  "toasty",
  "tokio",
@@ -2600,8 +2600,22 @@ version = "0.2.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "175dc66334db3b9ab9985bf8b61cfed50dc16d20964bb47f9e479adcae984a7f"
 dependencies = [
- "jiff-core",
- "jiff-static",
+ "jiff-core 0.1.8",
+ "jiff-static 0.2.46",
+ "log",
+ "portable-atomic",
+ "portable-atomic-util",
+ "serde_core",
+]
+
+[[package]]
+name = "jiff"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "379ed44bd4e16d3926160e2b3a78b79ca0952ef5c037f124f554842ba272ef92"
+dependencies = [
+ "jiff-core 1.1.0",
+ "jiff-static 1.1.0",
  "jiff-tzdb-platform",
  "log",
  "portable-atomic",
@@ -2620,28 +2634,49 @@ dependencies = [
 ]
 
 [[package]]
+name = "jiff-core"
+version = "1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0df46fc314b4f458aee614afcd8676ed6cb3637413aa359d47d2646cbc038b79"
+dependencies = [
+ "log",
+]
+
+[[package]]
 name = "jiff-static"
 version = "0.2.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c7b1af7547d47354bc438d797e3854601bde8f8d185780c5ba4ab27afa54f1ba"
 dependencies = [
- "jiff-core",
+ "jiff-core 0.1.8",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
 ]
 
 [[package]]
-name = "jiff-tzdb"
-version = "0.1.10"
+name = "jiff-static"
+version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0980fca2cc272465bd60e82397607ba9f33add9e48defd77923301bbd03808f2"
+checksum = "27b729c549d3efb5855b3c80b0ee8ee1850d56330a127382fe2760965741c1f3"
+dependencies = [
+ "jiff-core 1.1.0",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "jiff-tzdb"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "12e71a1b68a875a44a33bb7a1dd84392cb77145a3367a552a3cfe6a4f5cf3afc"
 
 [[package]]
 name = "jiff-tzdb-platform"
-version = "0.1.3"
+version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "875a5a69ac2bab1a891711cf5eccbec1ce0341ea805560dcd90b7a2e925132e8"
+checksum = "dc65b284afcfa8f6cf189c7274c805505314a7ab975c60e1f548bff56525420e"
 dependencies = [
  "jiff-tzdb",
 ]
@@ -3077,7 +3112,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -3427,7 +3462,7 @@ dependencies = [
  "array-init",
  "bytes",
  "fallible-iterator 0.2.0",
- "jiff",
+ "jiff 0.2.46",
  "postgres-protocol",
  "uuid",
 ]
@@ -3620,7 +3655,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4041,7 +4076,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4109,7 +4144,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4968,10 +5003,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4992,7 +5027,7 @@ dependencies = [
  "aws-sdk-dynamodb",
  "bigdecimal",
  "hashbrown 0.17.2",
- "jiff",
+ "jiff 1.1.0",
  "pulldown-cmark",
  "reqwest",
  "rust_decimal",
@@ -5152,7 +5187,7 @@ dependencies = [
  "index_vec",
  "indexmap",
  "inventory",
- "jiff",
+ "jiff 1.1.0",
  "linktime",
  "proptest",
  "rust_decimal",
@@ -5186,7 +5221,7 @@ dependencies = [
  "console",
  "dialoguer",
  "hashbrown 0.17.2",
- "jiff",
+ "jiff 1.1.0",
  "libloading 0.9.1",
  "rand 0.10.4",
  "serde",
@@ -5212,7 +5247,7 @@ dependencies = [
  "hashbrown 0.17.2",
  "heck",
  "indexmap",
- "jiff",
+ "jiff 1.1.0",
  "macaddr",
  "percent-encoding",
  "pretty_assertions",
@@ -5247,7 +5282,7 @@ dependencies = [
  "async-trait",
  "bigdecimal",
  "hashbrown 0.17.2",
- "jiff",
+ "jiff 1.1.0",
  "rand 0.10.4",
  "rust_decimal",
  "serde",
@@ -5276,7 +5311,7 @@ version = "0.11.0"
 dependencies = [
  "async-trait",
  "bigdecimal",
- "jiff",
+ "jiff 1.1.0",
  "rust_decimal",
  "sqlx",
  "time",
@@ -5295,7 +5330,7 @@ dependencies = [
  "bigdecimal",
  "fallible-iterator 0.2.0",
  "hashbrown 0.17.2",
- "jiff",
+ "jiff 1.1.0",
  "lru 0.19.2",
  "postgres-protocol",
  "postgres-types",
@@ -5350,7 +5385,7 @@ version = "0.11.0"
 dependencies = [
  "heck",
  "indexmap",
- "jiff",
+ "jiff 1.1.0",
  "pluralizer",
  "proc-macro2",
  "quote",
@@ -5366,7 +5401,7 @@ version = "0.11.0"
 dependencies = [
  "bigdecimal",
  "expect-test",
- "jiff",
+ "jiff 1.1.0",
  "rust_decimal",
  "serde",
  "serde_json",
@@ -5897,7 +5932,7 @@ version = "2.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "86a801b3cea342a06d468c8710662aa29e5e05e4f5c0d62f00bbb7f2ad7941c2"
 dependencies = [
- "rand 0.9.5",
+ "rand 0.10.4",
 ]
 
 [[package]]
@@ -6319,7 +6354,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
