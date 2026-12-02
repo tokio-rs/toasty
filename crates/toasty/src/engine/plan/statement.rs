@@ -282,6 +282,7 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
         // rewritten to batch load all records for a NestedMerge operation.
         if !self.load_data.batch_load_args.is_empty() {
             debug_assert!(stmt.is_query());
+            self.collect_filter_columns(&stmt);
             self.rewrite_stmt_for_batch_load(&mut stmt);
         } else if let stmt::Statement::Insert(insert) = &mut stmt {
             self.rewrite_stmt_insert_arg_dependencies(insert);
@@ -682,6 +683,27 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                 self.load_data.select_items.insert((*expr).into());
             }
         }
+    }
+
+    /// Select every column the statement's filter references.
+    ///
+    /// `NestedMerge` re-evaluates a batch-loaded child's filter against the
+    /// child rows to match them to their parents, so those columns must be in
+    /// the select list. Usually the returning clause already selects them, but
+    /// not when the column is masked there (e.g. a `Deferred` foreign key,
+    /// which is returned as `NULL` unless explicitly included).
+    fn collect_filter_columns(&mut self, stmt: &stmt::Statement) {
+        let Some(filter) = stmt.filter() else {
+            return;
+        };
+
+        stmt::visit::for_each_expr(filter, |expr| {
+            if let stmt::Expr::Reference(expr_reference) = expr
+                && expr_reference.is_column()
+            {
+                self.load_data.select_items.insert((*expr_reference).into());
+            }
+        });
     }
 
     fn rewrite_stmt_for_batch_load(&mut self, stmt: &mut stmt::Statement) {
