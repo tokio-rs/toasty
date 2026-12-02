@@ -125,6 +125,7 @@ fn make_query(
         source: users_source(),
         filter,
         distinct: false,
+        group_by: None,
     };
     let mut query = stmt::Query::builder(select).build();
     query.order_by = order_by;
@@ -167,6 +168,7 @@ fn select_distinct() {
             source: users_source(),
             filter: Filter::ALL,
             distinct: true,
+            group_by: None,
         };
         stmt::Statement::Query(stmt::Query::builder(select).build())
     };
@@ -176,6 +178,31 @@ fn select_distinct() {
         .assert_eq(&render(Flavor::Postgresql, &schema, distinct_query()));
     expect!["SELECT DISTINCT tbl_0_0.`id` AS column_0 FROM `users` AS tbl_0_0;"]
         .assert_eq(&render(Flavor::Mysql, &schema, distinct_query()));
+}
+
+#[test]
+fn select_group_by() {
+    let schema = users_schema();
+    // `SELECT id, COUNT(*) ... GROUP BY id`. Implicit grouping (no keys)
+    // emits no clause, as the count queries elsewhere show.
+    let grouped_query = || {
+        let select = Select {
+            returning: Returning::Project(Expr::record([col(0, 0), Expr::count_star()])),
+            source: users_source(),
+            filter: Filter::ALL,
+            distinct: false,
+            group_by: Some(stmt::GroupBy {
+                exprs: vec![col(0, 0)],
+            }),
+        };
+        stmt::Statement::Query(stmt::Query::builder(select).build())
+    };
+    expect![[r#"SELECT tbl_0_0."id" AS column1, COUNT(*) AS column2 FROM "users" AS tbl_0_0 GROUP BY tbl_0_0."id";"#]]
+        .assert_eq(&render(Flavor::Sqlite, &schema, grouped_query()));
+    expect![[r#"SELECT tbl_0_0."id" AS column1, COUNT(*) AS column2 FROM "users" AS tbl_0_0 GROUP BY tbl_0_0."id";"#]]
+        .assert_eq(&render(Flavor::Postgresql, &schema, grouped_query()));
+    expect!["SELECT tbl_0_0.`id` AS column_0, COUNT(*) AS column_1 FROM `users` AS tbl_0_0 GROUP BY tbl_0_0.`id`;"]
+        .assert_eq(&render(Flavor::Mysql, &schema, grouped_query()));
 }
 
 #[test]

@@ -1614,13 +1614,19 @@ where
     }
 }
 
-/// Default traversal for [`Select`] nodes. Visits source, filter, and returning.
+/// Default traversal for [`Select`] nodes. Visits source, filter, grouping
+/// keys, and returning.
 pub fn visit_stmt_select<V>(v: &mut V, node: &Select)
 where
     V: Visit + ?Sized,
 {
     v.visit_source(&node.source);
     v.visit_filter(&node.filter);
+    if let Some(group_by) = &node.group_by {
+        for expr in &group_by.exprs {
+            v.visit_expr(expr);
+        }
+    }
     v.visit_returning(&node.returning);
 }
 

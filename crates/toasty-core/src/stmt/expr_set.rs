@@ -118,12 +118,12 @@ impl ExprSet {
     /// no rows.
     ///
     /// This is either an empty `VALUES` or a select whose filter is `false`.
-    /// A select that returns an aggregate (`COUNT(*)`) still produces one row
-    /// over no input, so it is never empty.
+    /// A [scalar aggregate](Select::is_scalar_aggregate) select still produces one row over no
+    /// input, so it is never empty.
     pub fn is_empty(&self) -> bool {
         match self {
             ExprSet::Values(values) => values.is_empty(),
-            ExprSet::Select(select) => select.filter.is_false() && !select.returning.is_aggregate(),
+            ExprSet::Select(select) => select.filter.is_false() && !select.is_scalar_aggregate(),
             _ => false,
         }
     }

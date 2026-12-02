@@ -1614,13 +1614,18 @@ where
     }
 }
 
-/// Default mutable traversal for [`Select`] nodes. Visits the source, filter, and returning clause.
+/// Default mutable traversal for [`Select`] nodes. Visits the source, filter, grouping keys, and returning clause.
 pub fn visit_stmt_select_mut<V>(v: &mut V, node: &mut Select)
 where
     V: VisitMut + ?Sized,
 {
     v.visit_source_mut(&mut node.source);
     v.visit_filter_mut(&mut node.filter);
+    if let Some(group_by) = &mut node.group_by {
+        for expr in &mut group_by.exprs {
+            v.visit_expr_mut(expr);
+        }
+    }
     v.visit_returning_mut(&mut node.returning);
 }
 
