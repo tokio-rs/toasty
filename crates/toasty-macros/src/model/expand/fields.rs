@@ -57,13 +57,7 @@ impl Expand<'_> {
             .iter()
             .enumerate()
             .filter(|(_, field)| {
-                let ident = &field.name.ident;
-
-                if util::ident_is_reserved(ident, FIELD_STRUCT_RESERVED_METHODS) {
-                    return false;
-                }
-
-                true
+                !util::ident_is_reserved(&field.name.ident, FIELD_STRUCT_RESERVED_METHODS)
             })
             .map(move |(offset, field)| {
                 let field_ident = &field.name.ident;

@@ -21,7 +21,6 @@ aws-sdk-dynamodb.workspace = true
 aws-smithy-types.workspace = true
 hashbrown.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 tracing.workspace = true
 uuid.workspace = true
 
