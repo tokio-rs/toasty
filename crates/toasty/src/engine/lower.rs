@@ -225,6 +225,9 @@ struct Scope {
 
 index_vec::define_index_type! {
     struct ScopeId = u32;
+
+    // Same as the default, which calls the deprecated `u32::max_value()`.
+    MAX_INDEX = u32::MAX as usize;
 }
 
 /// A collection operator on a `Vec<scalar>` field.
