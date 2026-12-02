@@ -2,13 +2,13 @@ use crate::prelude::*;
 
 /// A `Deferred` foreign key on the `belongs_to` side must not break queries
 /// that load the parent's `has_one` relation (issue #1360).
-#[driver_test(requires(scan))]
+#[driver_test(id(ID), requires(scan))]
 pub async fn has_one_with_deferred_fk(t: &mut Test) -> Result<()> {
     #[derive(Debug, toasty::Model)]
     struct A {
         #[key]
         #[auto]
-        id: u64,
+        id: ID,
 
         #[has_one]
         b: B,
@@ -18,10 +18,10 @@ pub async fn has_one_with_deferred_fk(t: &mut Test) -> Result<()> {
     struct B {
         #[key]
         #[auto]
-        id: u64,
+        id: ID,
 
         #[index]
-        a_id: toasty::Deferred<u64>,
+        a_id: toasty::Deferred<ID>,
 
         #[belongs_to(key = a_id, references = id)]
         a: toasty::Deferred<A>,
