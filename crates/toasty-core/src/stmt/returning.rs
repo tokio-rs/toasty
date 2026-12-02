@@ -37,6 +37,21 @@ pub enum Returning {
 }
 
 impl Returning {
+    /// Returns `true` if this returning computes an aggregate (`COUNT(*)`)
+    /// over the source rows. An aggregate yields one row even when the
+    /// source has none.
+    pub fn is_aggregate(&self) -> bool {
+        let Returning::Project(expr) = self else {
+            return false;
+        };
+
+        let mut aggregate = false;
+        stmt::visit::for_each_expr(expr, |expr| {
+            aggregate |= matches!(expr, Expr::Func(stmt::ExprFunc::Count(_)));
+        });
+        aggregate
+    }
+
     /// Creates a `Returning::Project` from an iterator of expressions, combining
     /// them into a record expression.
     pub fn from_project_iter<T>(items: impl IntoIterator<Item = T>) -> Self

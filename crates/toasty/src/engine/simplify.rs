@@ -302,8 +302,8 @@ impl<'a> Simplify<'a> {
                 stmt::ExprSet::SetOp(nested_set_op) if nested_set_op.is_union() => {
                     Self::flatten_nested_unions(nested_set_op, operands)
                 }
-                // Just drop empty values
-                stmt::ExprSet::Values(values) if values.is_empty() => {}
+                // Just drop operands that produce no rows
+                expr_set if expr_set.is_empty() => {}
                 stmt::ExprSet::Select(select) => {
                     if let Some(stmt::ExprSet::Select(tail)) = operands.last_mut() {
                         todo!("merge select={:#?} tail={:#?}", select, tail);

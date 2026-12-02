@@ -11,7 +11,13 @@ fn null_filter_query_is_empty() {
         stmt::Expr::null(),
     );
     simplify.simplify_stmt_query_when_empty(&mut query);
-    assert!(matches!(query.body, stmt::ExprSet::Values(values) if values.is_empty()));
+
+    // The select is kept, marked empty with a `false` filter.
+    let stmt::ExprSet::Select(select) = &query.body else {
+        panic!("expected select; body={:#?}", query.body);
+    };
+    assert!(select.filter.is_false());
+    assert!(query.body.is_empty());
 }
 
 #[test]

@@ -114,6 +114,20 @@ impl ExprSet {
         }
     }
 
+    /// Returns `true` if this expression set is statically known to produce
+    /// no rows.
+    ///
+    /// This is either an empty `VALUES` or a select whose filter is `false`.
+    /// A select that returns an aggregate (`COUNT(*)`) still produces one row
+    /// over no input, so it is never empty.
+    pub fn is_empty(&self) -> bool {
+        match self {
+            ExprSet::Values(values) => values.is_empty(),
+            ExprSet::Select(select) => select.filter.is_false() && !select.returning.is_aggregate(),
+            _ => false,
+        }
+    }
+
     /// Returns `true` if this expression set contains only constant
     /// expressions (no references, subqueries, or other external data).
     pub fn is_const(&self) -> bool {
