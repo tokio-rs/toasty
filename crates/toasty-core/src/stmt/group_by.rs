@@ -1,4 +1,4 @@
-use crate::stmt::Expr;
+use crate::stmt::{Expr, Node, Visit, VisitMut};
 
 /// The grouping of an aggregate [`Select`](super::Select).
 ///
@@ -34,5 +34,15 @@ impl GroupBy {
     /// Returns `true` for implicit grouping (no `GROUP BY` keys).
     pub fn is_implicit(&self) -> bool {
         self.exprs.is_empty()
+    }
+}
+
+impl Node for GroupBy {
+    fn visit<V: Visit>(&self, mut visit: V) {
+        visit.visit_group_by(self);
+    }
+
+    fn visit_mut<V: VisitMut>(&mut self, mut visit: V) {
+        visit.visit_group_by_mut(self);
     }
 }

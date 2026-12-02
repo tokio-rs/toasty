@@ -7,10 +7,10 @@ use super::{
     ExprIsSuperset, ExprIsVariant, ExprLength, ExprLet, ExprLike, ExprList, ExprMap, ExprMatch,
     ExprNot, ExprOr, ExprProject, ExprRecord, ExprReference, ExprSet, ExprSetOp, ExprStartsWith,
     ExprStmt, ExprVariant, Filter, FuncCount, FuncJsonExtract, FuncLastInsertId, FuncUnnest,
-    Include, Insert, InsertTarget, Join, JoinOp, Limit, LimitCursor, LimitOffset, Node, OrderBy,
-    OrderByExpr, Path, Projection, Query, Returning, Select, Source, SourceModel, SourceTable,
-    SourceTableId, Statement, TableDerived, TableFactor, TableRef, TableWithJoins, Type, Update,
-    UpdateTarget, Value, ValueRecord, Values, With,
+    GroupBy, Include, Insert, InsertTarget, Join, JoinOp, Limit, LimitCursor, LimitOffset, Node,
+    OrderBy, OrderByExpr, Path, Projection, Query, Returning, Select, Source, SourceModel,
+    SourceTable, SourceTableId, Statement, TableDerived, TableFactor, TableRef, TableWithJoins,
+    Type, Update, UpdateTarget, Value, ValueRecord, Values, With,
 };
 
 /// Immutable visitor trait for the statement AST.
@@ -356,6 +356,13 @@ pub trait Visit {
     /// The default implementation delegates to [`visit_filter`].
     fn visit_filter(&mut self, i: &Filter) {
         visit_filter(self, i);
+    }
+
+    /// Visits a [`GroupBy`] node.
+    ///
+    /// The default implementation delegates to [`visit_group_by`].
+    fn visit_group_by(&mut self, i: &GroupBy) {
+        visit_group_by(self, i);
     }
 
     /// Visits a [`Condition`] node.
@@ -757,6 +764,10 @@ impl<V: Visit> Visit for &mut V {
 
     fn visit_filter(&mut self, i: &Filter) {
         Visit::visit_filter(&mut **self, i);
+    }
+
+    fn visit_group_by(&mut self, i: &GroupBy) {
+        Visit::visit_group_by(&mut **self, i);
     }
 
     fn visit_condition(&mut self, i: &Condition) {
@@ -1356,6 +1367,16 @@ where
     v.visit_projection(&node.projection);
 }
 
+/// Default traversal for [`GroupBy`] nodes. Visits each grouping key.
+pub fn visit_group_by<V>(v: &mut V, node: &GroupBy)
+where
+    V: Visit + ?Sized,
+{
+    for expr in &node.exprs {
+        v.visit_expr(expr);
+    }
+}
+
 /// Default traversal for [`Filter`] nodes. Visits the optional filter expression.
 pub fn visit_filter<V>(v: &mut V, node: &Filter)
 where
@@ -1623,9 +1644,7 @@ where
     v.visit_source(&node.source);
     v.visit_filter(&node.filter);
     if let Some(group_by) = &node.group_by {
-        for expr in &group_by.exprs {
-            v.visit_expr(expr);
-        }
+        v.visit_group_by(group_by);
     }
     v.visit_returning(&node.returning);
 }
