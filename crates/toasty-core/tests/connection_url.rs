@@ -92,6 +92,26 @@ fn rejects_invalid_authority() {
 }
 
 #[test]
+fn invalid_authority_error_masks_the_password() {
+    let url = ConnectionUrl::parse("postgresql://admin:FAKETOKEN@localhost:99999/db").unwrap();
+    assert_eq!(
+        url.port().unwrap_err().to_string(),
+        "invalid connection URL: connection URL has an invalid authority; \
+         url=postgresql://admin:***@localhost:99999/db"
+    );
+}
+
+#[test]
+fn file_path_error_masks_the_password() {
+    let url = ConnectionUrl::parse("sqlite://?password=FAKETOKEN").unwrap();
+    assert_eq!(
+        url.file_path().unwrap_err().to_string(),
+        "invalid connection URL: connection URL does not name a database file; \
+         url=sqlite://?password=***"
+    );
+}
+
+#[test]
 fn decodes_query_pairs() {
     let url =
         ConnectionUrl::parse("postgresql:///mydb?host=%2Fvar%2Frun&application_name=my+app&flag")

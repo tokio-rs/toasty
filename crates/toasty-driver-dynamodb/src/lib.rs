@@ -75,7 +75,8 @@ impl DynamoDb {
 
         if !parsed.has_scheme("dynamodb") {
             return Err(toasty_core::Error::invalid_connection_url(format!(
-                "connection URL does not have a `dynamodb` scheme; url={url}"
+                "connection URL does not have a `dynamodb` scheme; url={}",
+                parsed.redact_password()
             )));
         }
 
@@ -606,5 +607,31 @@ impl ExprAttrs {
         let name = format!(":v_{i}");
         self.attr_values.insert(name.clone(), val);
         name
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        future::Future,
+        pin::pin,
+        task::{Context, Poll, Waker},
+    };
+
+    #[test]
+    fn url_error_masks_the_password() {
+        // The scheme is checked before the first await, so one poll returns the error.
+        let future = pin!(DynamoDb::from_env(
+            "postgresql://admin:FAKETOKEN@localhost/db".to_string()
+        ));
+        let Poll::Ready(Err(err)) = future.poll(&mut Context::from_waker(Waker::noop())) else {
+            panic!("expected an error");
+        };
+        assert_eq!(
+            err.to_string(),
+            "invalid connection URL: connection URL does not have a `dynamodb` scheme; \
+             url=postgresql://admin:***@localhost/db"
+        );
     }
 }

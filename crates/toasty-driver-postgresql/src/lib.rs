@@ -127,14 +127,14 @@ impl PostgreSQL {
         if !(url.has_scheme("postgresql") || url.has_scheme("postgres")) {
             return Err(toasty_core::Error::invalid_connection_url(format!(
                 "connection URL does not have a `postgresql` scheme; url={}",
-                url.as_str()
+                url.redact_password()
             )));
         }
 
         if url.path().is_empty() {
             return Err(toasty_core::Error::invalid_connection_url(format!(
                 "no database specified - missing path in connection URL; url={}",
-                url.as_str()
+                url.redact_password()
             )));
         }
 
@@ -196,7 +196,7 @@ impl PostgreSQL {
         let host = host.or(url.host()?.map(String::from)).ok_or_else(|| {
             toasty_core::Error::invalid_connection_url(format!(
                 "missing host in connection URL; url={}",
-                url.as_str()
+                url.redact_password()
             ))
         })?;
         config.host(&host);
@@ -935,5 +935,30 @@ mod tests {
             err.to_string().contains("invalid port"),
             "expected invalid-port error, got: {err}"
         );
+    }
+
+    #[test]
+    fn url_errors_mask_the_password() {
+        for (url, message) in [
+            (
+                "mysql://admin:FAKETOKEN@localhost/db",
+                "connection URL does not have a `postgresql` scheme; url=mysql://admin:***@localhost/db",
+            ),
+            (
+                "postgresql://admin:FAKETOKEN@localhost",
+                "no database specified - missing path in connection URL; \
+                 url=postgresql://admin:***@localhost",
+            ),
+            (
+                "postgresql://admin@/db?password=FAKETOKEN",
+                "missing host in connection URL; url=postgresql://admin@/db?password=***",
+            ),
+        ] {
+            let err = PostgreSQL::new(url).unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                format!("invalid connection URL: {message}")
+            );
+        }
     }
 }

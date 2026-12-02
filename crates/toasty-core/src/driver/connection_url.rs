@@ -91,7 +91,7 @@ impl<'a> ConnectionUrl<'a> {
         if path.is_empty() {
             return Err(Error::invalid_connection_url(format!(
                 "connection URL does not name a database file; url={}",
-                self.value
+                self.redact_password()
             )));
         }
 
@@ -267,7 +267,7 @@ impl<'a> ConnectionUrl<'a> {
     fn invalid_authority(&self) -> Error {
         Error::invalid_connection_url(format!(
             "connection URL has an invalid authority; url={}",
-            self.value
+            self.redact_password()
         ))
     }
 }
