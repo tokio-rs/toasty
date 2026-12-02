@@ -116,6 +116,9 @@ pub(super) struct StatementInfo {
 
 index_vec::define_index_type! {
     pub(crate) struct StmtId = u32;
+
+    // Same as the default, which calls the deprecated `u32::max_value()`.
+    MAX_INDEX = u32::MAX as usize;
 }
 
 /// The kind of ordering edge between two statements.
