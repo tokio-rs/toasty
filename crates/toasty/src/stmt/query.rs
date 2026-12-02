@@ -531,8 +531,10 @@ impl<M: Model> Query<List<M>> {
     /// let q: Query<u64> = Query::<List<User>>::all().count();
     /// ```
     pub fn count(mut self) -> Query<u64> {
-        // Set the returning clause to COUNT(*)
-        *self.untyped.returning_mut_unwrap() = Returning::Project(stmt::Expr::count_star());
+        // Aggregate all matching rows into a single `COUNT(*)` row
+        let select = self.untyped.body.as_select_mut_unwrap();
+        select.returning = Returning::Project(stmt::Expr::count_star());
+        select.group_by = Some(stmt::GroupBy::implicit());
         self.untyped.single = true;
 
         Query::from_untyped(self.untyped)

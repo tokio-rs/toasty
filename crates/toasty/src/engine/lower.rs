@@ -1321,6 +1321,9 @@ impl visit_mut::VisitMut for LowerStatement<'_, '_> {
         let mut lower = self.scope_expr(&stmt.source);
 
         lower.visit_filter_mut(&mut stmt.filter);
+        if let Some(group_by) = &mut stmt.group_by {
+            lower.visit_group_by_mut(group_by);
+        }
         lower.visit_returning_mut(&mut stmt.returning);
         lower.apply_lowering_filter_constraint(&mut stmt.filter);
 

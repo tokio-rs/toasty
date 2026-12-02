@@ -173,6 +173,9 @@ pub use expr_stmt::ExprStmt;
 mod filter;
 pub use filter::Filter;
 
+mod group_by;
+pub use group_by::GroupBy;
+
 mod hash_index;
 pub use hash_index::HashIndex;
 

@@ -1,7 +1,7 @@
 use super::{Include, Node, Query, Returning, Source, SourceModel, Statement, Visit, VisitMut};
 use crate::{
     schema::db::TableId,
-    stmt::{ExprSet, Filter},
+    stmt::{ExprSet, Filter, GroupBy},
 };
 
 /// A `SELECT` expression within a query body.
@@ -38,6 +38,11 @@ pub struct Select {
     /// through the path can yield duplicate target rows that must collapse
     /// to distinct targets.
     pub distinct: bool,
+
+    /// The grouping, when the select aggregates its source rows. `None` for a
+    /// plain row-by-row select. See [`GroupBy`] for how grouping determines
+    /// the number of output rows.
+    pub group_by: Option<GroupBy>,
 }
 
 impl Select {
@@ -49,7 +54,15 @@ impl Select {
             source: source.into(),
             filter: filter.into(),
             distinct: false,
+            group_by: None,
         }
+    }
+
+    /// Returns `true` if the select is a scalar aggregate: an aggregate with
+    /// implicit grouping, which yields exactly one row even when no source
+    /// rows match.
+    pub fn is_scalar_aggregate(&self) -> bool {
+        self.group_by.as_ref().is_some_and(GroupBy::is_implicit)
     }
 
     /// Adds an association include to the returning clause.

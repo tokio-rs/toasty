@@ -628,7 +628,17 @@ impl ToSql for &stmt::Select {
         if source_table.from.is_empty() {
             fmt!(f, select self.returning)
         } else {
-            fmt!(f, select self.returning " FROM " self.source self.filter);
+            fmt!(f, select self.returning " FROM " self.source self.filter self.group_by);
+        }
+    }
+}
+
+impl ToSql for &stmt::GroupBy {
+    fn to_sql(self, f: &mut super::Formatter<'_>) {
+        // Implicit grouping has no `GROUP BY` clause: an aggregate in the
+        // select list groups all rows on every dialect.
+        if !self.is_implicit() {
+            fmt!(f, " GROUP BY " Comma(&self.exprs));
         }
     }
 }

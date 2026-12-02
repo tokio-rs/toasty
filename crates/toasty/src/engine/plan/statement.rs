@@ -748,6 +748,7 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
             }),
             filter,
             distinct: false,
+            group_by: None,
         };
 
         stmt.filter_mut_unwrap().set(stmt::Expr::exists(sub_query));
@@ -946,13 +947,25 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
         }
 
         // A select whose filter is `false` matches no rows, so it needs no
-        // database round trip. `COUNT(*)` over no rows is a single row of zero.
+        // database round trip. An aggregate over no rows is still one row
+        // (`COUNT(*)` is zero); anything else yields no rows.
         if let Some(query) = stmt.as_query()
             && let stmt::ExprSet::Select(select) = &query.body
             && select.filter.is_false()
         {
-            let rows = if self.load_data.select_items.contains(&SelectItem::CountStar) {
-                vec![stmt::Value::record_from_vec(vec![0u64.into()])]
+            let rows = if select.is_scalar_aggregate() {
+                let row = self
+                    .load_data
+                    .select_items
+                    .iter()
+                    .map(|item| match item {
+                        SelectItem::CountStar => stmt::Value::from(0u64),
+                        SelectItem::ExprReference(_) => {
+                            unreachable!("aggregate select over a bare column; select={select:#?}")
+                        }
+                    })
+                    .collect();
+                vec![stmt::Value::record_from_vec(row)]
             } else {
                 vec![]
             };
@@ -1411,6 +1424,7 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                 filter: stmt::Filter::new(true),
                 returning: stmt::Returning::Project(conditional_probe_projection(cte_column(0, 0))),
                 distinct: false,
+                group_by: Some(stmt::GroupBy::implicit()),
             })
             .build(),
         };
@@ -1439,6 +1453,7 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                 },
             )])),
             distinct: false,
+            group_by: None,
         });
         // The write applies only when the two counts agree — AND that guard
         // onto the write's filter.
@@ -1485,6 +1500,7 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                     cte_column(0, 1),
                 ])),
                 distinct: false,
+                group_by: None,
             })
         } else {
             // Read the probe counts alongside the changed rows. `counts` yields
@@ -1519,6 +1535,7 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                 filter: stmt::Filter::new(true),
                 returning: stmt::Returning::Project(stmt::Expr::record_from_vec(columns)),
                 distinct: false,
+                group_by: None,
             })
         };
 
@@ -2408,6 +2425,7 @@ fn conditional_probe_query(
         filter: stmt::Filter::new(filter),
         returning: stmt::Returning::Project(stmt::Expr::record_from_vec(vec![condition])),
         distinct: false,
+        group_by: None,
     })
     .locks(if lock {
         vec![stmt::Lock::Update]

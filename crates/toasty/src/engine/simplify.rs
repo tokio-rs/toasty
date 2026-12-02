@@ -243,6 +243,9 @@ impl VisitMut for Simplify<'_> {
         let mut s = self.scope(&stmt.source);
 
         s.visit_filter_mut(&mut stmt.filter);
+        if let Some(group_by) = &mut stmt.group_by {
+            s.visit_group_by_mut(group_by);
+        }
         s.visit_returning_mut(&mut stmt.returning);
     }
 

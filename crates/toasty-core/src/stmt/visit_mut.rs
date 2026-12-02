@@ -7,10 +7,10 @@ use super::{
     ExprIsSuperset, ExprIsVariant, ExprLength, ExprLet, ExprLike, ExprList, ExprMap, ExprMatch,
     ExprNot, ExprOr, ExprProject, ExprRecord, ExprReference, ExprSet, ExprSetOp, ExprStartsWith,
     ExprStmt, ExprVariant, Filter, FuncCount, FuncJsonExtract, FuncLastInsertId, FuncUnnest,
-    Include, Insert, InsertTarget, Join, JoinOp, Limit, LimitCursor, LimitOffset, Node, OrderBy,
-    OrderByExpr, Path, Projection, Query, Returning, Select, Source, SourceModel, SourceTable,
-    SourceTableId, Statement, TableDerived, TableFactor, TableRef, TableWithJoins, Type, Update,
-    UpdateTarget, Value, ValueRecord, Values, With,
+    GroupBy, Include, Insert, InsertTarget, Join, JoinOp, Limit, LimitCursor, LimitOffset, Node,
+    OrderBy, OrderByExpr, Path, Projection, Query, Returning, Select, Source, SourceModel,
+    SourceTable, SourceTableId, Statement, TableDerived, TableFactor, TableRef, TableWithJoins,
+    Type, Update, UpdateTarget, Value, ValueRecord, Values, With,
 };
 
 /// Mutable visitor trait for the statement AST.
@@ -358,6 +358,13 @@ pub trait VisitMut {
     /// The default implementation delegates to [`visit_filter_mut`].
     fn visit_filter_mut(&mut self, i: &mut Filter) {
         visit_filter_mut(self, i);
+    }
+
+    /// Visits a [`GroupBy`] node mutably.
+    ///
+    /// The default implementation delegates to [`visit_group_by_mut`].
+    fn visit_group_by_mut(&mut self, i: &mut GroupBy) {
+        visit_group_by_mut(self, i);
     }
 
     /// Visits a [`Condition`] node mutably.
@@ -759,6 +766,10 @@ impl<V: VisitMut> VisitMut for &mut V {
 
     fn visit_filter_mut(&mut self, i: &mut Filter) {
         VisitMut::visit_filter_mut(&mut **self, i);
+    }
+
+    fn visit_group_by_mut(&mut self, i: &mut GroupBy) {
+        VisitMut::visit_group_by_mut(&mut **self, i);
     }
 
     fn visit_condition_mut(&mut self, i: &mut Condition) {
@@ -1358,6 +1369,16 @@ where
     v.visit_projection_mut(&mut node.projection);
 }
 
+/// Default mutable traversal for [`GroupBy`] nodes. Visits each grouping key.
+pub fn visit_group_by_mut<V>(v: &mut V, node: &mut GroupBy)
+where
+    V: VisitMut + ?Sized,
+{
+    for expr in &mut node.exprs {
+        v.visit_expr_mut(expr);
+    }
+}
+
 /// Default mutable traversal for [`Filter`] nodes. Visits the optional filter expression.
 pub fn visit_filter_mut<V>(v: &mut V, node: &mut Filter)
 where
@@ -1614,13 +1635,16 @@ where
     }
 }
 
-/// Default mutable traversal for [`Select`] nodes. Visits the source, filter, and returning clause.
+/// Default mutable traversal for [`Select`] nodes. Visits the source, filter, grouping keys, and returning clause.
 pub fn visit_stmt_select_mut<V>(v: &mut V, node: &mut Select)
 where
     V: VisitMut + ?Sized,
 {
     v.visit_source_mut(&mut node.source);
     v.visit_filter_mut(&mut node.filter);
+    if let Some(group_by) = &mut node.group_by {
+        v.visit_group_by_mut(group_by);
+    }
     v.visit_returning_mut(&mut node.returning);
 }
 

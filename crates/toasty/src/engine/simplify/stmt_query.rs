@@ -28,14 +28,14 @@ impl Simplify<'_> {
     pub(super) fn stmt_query_is_empty(&self, query: &stmt::Query) -> bool {
         match &query.body {
             stmt::ExprSet::Select(select) => {
-                self.stmt_select_is_empty(select) && !select.returning.is_aggregate()
+                self.stmt_select_is_empty(select) && !select.is_scalar_aggregate()
             }
             body => body.is_empty(),
         }
     }
 
     /// Returns `true` if the select's source rows are provably empty. The
-    /// select itself may still produce a row when it returns an aggregate.
+    /// select itself may still produce a row when it is an aggregate.
     pub(super) fn stmt_select_is_empty(&self, select: &stmt::Select) -> bool {
         // Only check table sources (lowered queries)
         let stmt::Source::Table(source_table) = &select.source else {
