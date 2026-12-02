@@ -423,4 +423,27 @@
 <a href=#423 id=423 data-nosnippet>423</a>
 <a href=#424 id=424 data-nosnippet>424</a>    <span class="prelude-val">Ok</span>(())
 <a href=#425 id=425 data-nosnippet>425</a>}
+<a href=#426 id=426 data-nosnippet>426</a>
+<a href=#427 id=427 data-nosnippet>427</a><span class="doccomment">/// Including a relation on a query whose filter can never match returns no
+<a href=#428 id=428 data-nosnippet>428</a>/// rows.
+<a href=#429 id=429 data-nosnippet>429</a></span><span class="attr">#[driver_test(scenario(<span class="kw">crate</span>::scenarios::has_many_belongs_to::id_uuid))]
+<a href=#430 id=430 data-nosnippet>430</a></span><span class="kw">pub async fn </span>preload_belongs_to_with_contradictory_filter(test: <span class="kw-2">&amp;mut </span>Test) -&gt; <span class="prelude-ty">Result</span>&lt;()&gt; {
+<a href=#431 id=431 data-nosnippet>431</a>    <span class="kw">let </span><span class="kw-2">mut </span>db = setup(test).<span class="kw">await</span>;
+<a href=#432 id=432 data-nosnippet>432</a>
+<a href=#433 id=433 data-nosnippet>433</a>    <span class="macro">toasty::create!</span>(User::[{ name: <span class="string">"alice"</span>, todos: [{ title: <span class="string">"x" </span>}] }])
+<a href=#434 id=434 data-nosnippet>434</a>        .exec(<span class="kw-2">&amp;mut </span>db)
+<a href=#435 id=435 data-nosnippet>435</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#436 id=436 data-nosnippet>436</a>
+<a href=#437 id=437 data-nosnippet>437</a>    test.log().clear();
+<a href=#438 id=438 data-nosnippet>438</a>    <span class="kw">let </span>title = Todo::fields().title();
+<a href=#439 id=439 data-nosnippet>439</a>    <span class="kw">let </span>todos: Vec&lt;Todo&gt; = Todo::filter(title.clone().eq(<span class="string">"x"</span>).and(title.eq(<span class="string">"y"</span>)))
+<a href=#440 id=440 data-nosnippet>440</a>        .include(Todo::fields().user())
+<a href=#441 id=441 data-nosnippet>441</a>        .exec(<span class="kw-2">&amp;mut </span>db)
+<a href=#442 id=442 data-nosnippet>442</a>        .<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#443 id=443 data-nosnippet>443</a>
+<a href=#444 id=444 data-nosnippet>444</a>    <span class="macro">assert!</span>(todos.is_empty());
+<a href=#445 id=445 data-nosnippet>445</a>    <span class="macro">assert!</span>(test.log().is_empty());
+<a href=#446 id=446 data-nosnippet>446</a>
+<a href=#447 id=447 data-nosnippet>447</a>    <span class="prelude-val">Ok</span>(())
+<a href=#448 id=448 data-nosnippet>448</a>}
 </code></pre></div></section></main></body></html>

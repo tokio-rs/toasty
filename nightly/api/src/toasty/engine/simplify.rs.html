@@ -302,8 +302,8 @@
 <a href=#302 id=302 data-nosnippet>302</a>                stmt::ExprSet::SetOp(nested_set_op) <span class="kw">if </span>nested_set_op.is_union() =&gt; {
 <a href=#303 id=303 data-nosnippet>303</a>                    <span class="self">Self</span>::flatten_nested_unions(nested_set_op, operands)
 <a href=#304 id=304 data-nosnippet>304</a>                }
-<a href=#305 id=305 data-nosnippet>305</a>                <span class="comment">// Just drop empty values
-<a href=#306 id=306 data-nosnippet>306</a>                </span>stmt::ExprSet::Values(values) <span class="kw">if </span>values.is_empty() =&gt; {}
+<a href=#305 id=305 data-nosnippet>305</a>                <span class="comment">// Just drop operands that produce no rows
+<a href=#306 id=306 data-nosnippet>306</a>                </span>expr_set <span class="kw">if </span>expr_set.is_empty() =&gt; {}
 <a href=#307 id=307 data-nosnippet>307</a>                stmt::ExprSet::Select(select) =&gt; {
 <a href=#308 id=308 data-nosnippet>308</a>                    <span class="kw">if let </span><span class="prelude-val">Some</span>(stmt::ExprSet::Select(tail)) = operands.last_mut() {
 <a href=#309 id=309 data-nosnippet>309</a>                        <span class="macro">todo!</span>(<span class="string">"merge select={:#?} tail={:#?}"</span>, select, tail);
