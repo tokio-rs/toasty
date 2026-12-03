@@ -103,6 +103,7 @@ pub mod relation_has_many_same_target;
 pub mod relation_has_many_scoped_query;
 pub mod relation_has_many_via;
 pub mod relation_has_one_crud;
+pub mod relation_has_one_deferred_fk;
 pub mod relation_many_to_many;
 pub mod relation_preload;
 pub mod relation_preload_filter;
