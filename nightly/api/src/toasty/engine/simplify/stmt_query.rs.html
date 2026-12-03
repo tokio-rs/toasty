@@ -28,14 +28,14 @@
 <a href=#28 id=28 data-nosnippet>28</a>    <span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>stmt_query_is_empty(<span class="kw-2">&amp;</span><span class="self">self</span>, query: <span class="kw-2">&amp;</span>stmt::Query) -&gt; bool {
 <a href=#29 id=29 data-nosnippet>29</a>        <span class="kw">match </span><span class="kw-2">&amp;</span>query.body {
 <a href=#30 id=30 data-nosnippet>30</a>            stmt::ExprSet::Select(select) =&gt; {
-<a href=#31 id=31 data-nosnippet>31</a>                <span class="self">self</span>.stmt_select_is_empty(select) &amp;&amp; !select.returning.is_aggregate()
+<a href=#31 id=31 data-nosnippet>31</a>                <span class="self">self</span>.stmt_select_is_empty(select) &amp;&amp; !select.is_scalar_aggregate()
 <a href=#32 id=32 data-nosnippet>32</a>            }
 <a href=#33 id=33 data-nosnippet>33</a>            body =&gt; body.is_empty(),
 <a href=#34 id=34 data-nosnippet>34</a>        }
 <a href=#35 id=35 data-nosnippet>35</a>    }
 <a href=#36 id=36 data-nosnippet>36</a>
 <a href=#37 id=37 data-nosnippet>37</a>    <span class="doccomment">/// Returns `true` if the select's source rows are provably empty. The
-<a href=#38 id=38 data-nosnippet>38</a>    /// select itself may still produce a row when it returns an aggregate.
+<a href=#38 id=38 data-nosnippet>38</a>    /// select itself may still produce a row when it is an aggregate.
 <a href=#39 id=39 data-nosnippet>39</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">fn </span>stmt_select_is_empty(<span class="kw-2">&amp;</span><span class="self">self</span>, select: <span class="kw-2">&amp;</span>stmt::Select) -&gt; bool {
 <a href=#40 id=40 data-nosnippet>40</a>        <span class="comment">// Only check table sources (lowered queries)
 <a href=#41 id=41 data-nosnippet>41</a>        </span><span class="kw">let </span>stmt::Source::Table(source_table) = <span class="kw-2">&amp;</span>select.source <span class="kw">else </span>{

@@ -288,69 +288,70 @@
 <a href=#288 id=288 data-nosnippet>288</a>            source: stmt::Source::table(table_id),
 <a href=#289 id=289 data-nosnippet>289</a>            filter: update.filter.clone(),
 <a href=#290 id=290 data-nosnippet>290</a>            distinct: <span class="bool-val">false</span>,
-<a href=#291 id=291 data-nosnippet>291</a>        };
-<a href=#292 id=292 data-nosnippet>292</a>        <span class="kw">let </span>select_stmt =
-<a href=#293 id=293 data-nosnippet>293</a>            stmt::Statement::Query(stmt::Query::new(stmt::ExprSet::Select(Box::new(select))));
-<a href=#294 id=294 data-nosnippet>294</a>
-<a href=#295 id=295 data-nosnippet>295</a>        <span class="prelude-val">Some</span>(MySQLUpdateReturning { select_stmt })
-<a href=#296 id=296 data-nosnippet>296</a>    }
-<a href=#297 id=297 data-nosnippet>297</a>
-<a href=#298 id=298 data-nosnippet>298</a>    <span class="doccomment">/// Runs the follow-up `SELECT` for a MySQL UPDATE with stripped
-<a href=#299 id=299 data-nosnippet>299</a>    /// `RETURNING`. The driver receives a plain query whose result rows
-<a href=#300 id=300 data-nosnippet>300</a>    /// take the place of the original RETURNING output.
-<a href=#301 id=301 data-nosnippet>301</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>run_mysql_update_returning_select(
-<a href=#302 id=302 data-nosnippet>302</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
-<a href=#303 id=303 data-nosnippet>303</a>        mysql_update: MySQLUpdateReturning,
-<a href=#304 id=304 data-nosnippet>304</a>        ret_ty: <span class="prelude-ty">Option</span>&lt;Vec&lt;stmt::Type&gt;&gt;,
-<a href=#305 id=305 data-nosnippet>305</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;toasty_core::driver::ExecResponse&gt; {
-<a href=#306 id=306 data-nosnippet>306</a>        <span class="kw">let </span><span class="kw-2">mut </span>select_stmt = mysql_update.select_stmt;
-<a href=#307 id=307 data-nosnippet>307</a>        <span class="kw">let </span>select_params = <span class="self">self</span>.engine.prepare_for_driver(<span class="kw-2">&amp;mut </span>select_stmt);
-<a href=#308 id=308 data-nosnippet>308</a>
-<a href=#309 id=309 data-nosnippet>309</a>        <span class="kw">let </span>op = operation::QuerySql {
-<a href=#310 id=310 data-nosnippet>310</a>            stmt: select_stmt,
-<a href=#311 id=311 data-nosnippet>311</a>            params: select_params,
-<a href=#312 id=312 data-nosnippet>312</a>            ret: ret_ty,
-<a href=#313 id=313 data-nosnippet>313</a>        };
-<a href=#314 id=314 data-nosnippet>314</a>
-<a href=#315 id=315 data-nosnippet>315</a>        <span class="self">self</span>.connection.exec(<span class="kw-2">&amp;</span><span class="self">self</span>.engine.schema, op.into()).<span class="kw">await
-<a href=#316 id=316 data-nosnippet>316</a>    </span>}
-<a href=#317 id=317 data-nosnippet>317</a>}
-<a href=#318 id=318 data-nosnippet>318</a>
-<a href=#319 id=319 data-nosnippet>319</a><span class="doccomment">/// Collects a conditional write's result rows. The probe (a `COUNT` aggregate)
-<a href=#320 id=320 data-nosnippet>320</a>/// always yields at least one row, so an empty result is a driver bug.
-<a href=#321 id=321 data-nosnippet>321</a></span><span class="kw">async fn </span>collect_conditional_probe(rows: Rows) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;stmt::Value&gt;&gt; {
-<a href=#322 id=322 data-nosnippet>322</a>    <span class="kw">let </span>Rows::Stream(rows) = rows <span class="kw">else </span>{
-<a href=#323 id=323 data-nosnippet>323</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(toasty_core::Error::invalid_result(<span class="macro">format!</span>(
-<a href=#324 id=324 data-nosnippet>324</a>            <span class="string">"conditional write expected Stream, got {rows:?}"
-<a href=#325 id=325 data-nosnippet>325</a>        </span>)));
-<a href=#326 id=326 data-nosnippet>326</a>    };
-<a href=#327 id=327 data-nosnippet>327</a>
-<a href=#328 id=328 data-nosnippet>328</a>    <span class="kw">let </span>rows = rows.collect().<span class="kw">await</span><span class="question-mark">?</span>;
-<a href=#329 id=329 data-nosnippet>329</a>    <span class="kw">if </span>rows.is_empty() {
-<a href=#330 id=330 data-nosnippet>330</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(toasty_core::Error::invalid_result(
-<a href=#331 id=331 data-nosnippet>331</a>            <span class="string">"conditional write probe returned no rows"</span>,
-<a href=#332 id=332 data-nosnippet>332</a>        ));
-<a href=#333 id=333 data-nosnippet>333</a>    }
-<a href=#334 id=334 data-nosnippet>334</a>
-<a href=#335 id=335 data-nosnippet>335</a>    <span class="prelude-val">Ok</span>(rows)
-<a href=#336 id=336 data-nosnippet>336</a>}
-<a href=#337 id=337 data-nosnippet>337</a>
-<a href=#338 id=338 data-nosnippet>338</a><span class="doccomment">/// Reads the two leading probe counts (`matched`, `conditioned`) from a
-<a href=#339 id=339 data-nosnippet>339</a>/// conditional write's result row.
-<a href=#340 id=340 data-nosnippet>340</a></span><span class="kw">fn </span>conditional_probe_counts(row: <span class="kw-2">&amp;</span>stmt::Value) -&gt; <span class="prelude-ty">Result</span>&lt;(i64, i64)&gt; {
-<a href=#341 id=341 data-nosnippet>341</a>    <span class="kw">let </span>stmt::Value::Record(record) = row <span class="kw">else </span>{
-<a href=#342 id=342 data-nosnippet>342</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(toasty_core::Error::invalid_result(<span class="macro">format!</span>(
-<a href=#343 id=343 data-nosnippet>343</a>            <span class="string">"conditional write expected Record, got {row:?}"
-<a href=#344 id=344 data-nosnippet>344</a>        </span>)));
-<a href=#345 id=345 data-nosnippet>345</a>    };
-<a href=#346 id=346 data-nosnippet>346</a>
-<a href=#347 id=347 data-nosnippet>347</a>    <span class="kw">match </span>(record.fields.first(), record.fields.get(<span class="number">1</span>)) {
-<a href=#348 id=348 data-nosnippet>348</a>        (<span class="prelude-val">Some</span>(stmt::Value::I64(matched)), <span class="prelude-val">Some</span>(stmt::Value::I64(conditioned))) =&gt; {
-<a href=#349 id=349 data-nosnippet>349</a>            <span class="prelude-val">Ok</span>((<span class="kw-2">*</span>matched, <span class="kw-2">*</span>conditioned))
-<a href=#350 id=350 data-nosnippet>350</a>        }
-<a href=#351 id=351 data-nosnippet>351</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">Err</span>(toasty_core::Error::invalid_result(<span class="macro">format!</span>(
-<a href=#352 id=352 data-nosnippet>352</a>            <span class="string">"conditional write probe columns are not I64; row={row:?}"
-<a href=#353 id=353 data-nosnippet>353</a>        </span>))),
-<a href=#354 id=354 data-nosnippet>354</a>    }
-<a href=#355 id=355 data-nosnippet>355</a>}
+<a href=#291 id=291 data-nosnippet>291</a>            group_by: <span class="prelude-val">None</span>,
+<a href=#292 id=292 data-nosnippet>292</a>        };
+<a href=#293 id=293 data-nosnippet>293</a>        <span class="kw">let </span>select_stmt =
+<a href=#294 id=294 data-nosnippet>294</a>            stmt::Statement::Query(stmt::Query::new(stmt::ExprSet::Select(Box::new(select))));
+<a href=#295 id=295 data-nosnippet>295</a>
+<a href=#296 id=296 data-nosnippet>296</a>        <span class="prelude-val">Some</span>(MySQLUpdateReturning { select_stmt })
+<a href=#297 id=297 data-nosnippet>297</a>    }
+<a href=#298 id=298 data-nosnippet>298</a>
+<a href=#299 id=299 data-nosnippet>299</a>    <span class="doccomment">/// Runs the follow-up `SELECT` for a MySQL UPDATE with stripped
+<a href=#300 id=300 data-nosnippet>300</a>    /// `RETURNING`. The driver receives a plain query whose result rows
+<a href=#301 id=301 data-nosnippet>301</a>    /// take the place of the original RETURNING output.
+<a href=#302 id=302 data-nosnippet>302</a>    </span><span class="kw">pub</span>(<span class="kw">super</span>) <span class="kw">async fn </span>run_mysql_update_returning_select(
+<a href=#303 id=303 data-nosnippet>303</a>        <span class="kw-2">&amp;mut </span><span class="self">self</span>,
+<a href=#304 id=304 data-nosnippet>304</a>        mysql_update: MySQLUpdateReturning,
+<a href=#305 id=305 data-nosnippet>305</a>        ret_ty: <span class="prelude-ty">Option</span>&lt;Vec&lt;stmt::Type&gt;&gt;,
+<a href=#306 id=306 data-nosnippet>306</a>    ) -&gt; <span class="prelude-ty">Result</span>&lt;toasty_core::driver::ExecResponse&gt; {
+<a href=#307 id=307 data-nosnippet>307</a>        <span class="kw">let </span><span class="kw-2">mut </span>select_stmt = mysql_update.select_stmt;
+<a href=#308 id=308 data-nosnippet>308</a>        <span class="kw">let </span>select_params = <span class="self">self</span>.engine.prepare_for_driver(<span class="kw-2">&amp;mut </span>select_stmt);
+<a href=#309 id=309 data-nosnippet>309</a>
+<a href=#310 id=310 data-nosnippet>310</a>        <span class="kw">let </span>op = operation::QuerySql {
+<a href=#311 id=311 data-nosnippet>311</a>            stmt: select_stmt,
+<a href=#312 id=312 data-nosnippet>312</a>            params: select_params,
+<a href=#313 id=313 data-nosnippet>313</a>            ret: ret_ty,
+<a href=#314 id=314 data-nosnippet>314</a>        };
+<a href=#315 id=315 data-nosnippet>315</a>
+<a href=#316 id=316 data-nosnippet>316</a>        <span class="self">self</span>.connection.exec(<span class="kw-2">&amp;</span><span class="self">self</span>.engine.schema, op.into()).<span class="kw">await
+<a href=#317 id=317 data-nosnippet>317</a>    </span>}
+<a href=#318 id=318 data-nosnippet>318</a>}
+<a href=#319 id=319 data-nosnippet>319</a>
+<a href=#320 id=320 data-nosnippet>320</a><span class="doccomment">/// Collects a conditional write's result rows. The probe (a `COUNT` aggregate)
+<a href=#321 id=321 data-nosnippet>321</a>/// always yields at least one row, so an empty result is a driver bug.
+<a href=#322 id=322 data-nosnippet>322</a></span><span class="kw">async fn </span>collect_conditional_probe(rows: Rows) -&gt; <span class="prelude-ty">Result</span>&lt;Vec&lt;stmt::Value&gt;&gt; {
+<a href=#323 id=323 data-nosnippet>323</a>    <span class="kw">let </span>Rows::Stream(rows) = rows <span class="kw">else </span>{
+<a href=#324 id=324 data-nosnippet>324</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(toasty_core::Error::invalid_result(<span class="macro">format!</span>(
+<a href=#325 id=325 data-nosnippet>325</a>            <span class="string">"conditional write expected Stream, got {rows:?}"
+<a href=#326 id=326 data-nosnippet>326</a>        </span>)));
+<a href=#327 id=327 data-nosnippet>327</a>    };
+<a href=#328 id=328 data-nosnippet>328</a>
+<a href=#329 id=329 data-nosnippet>329</a>    <span class="kw">let </span>rows = rows.collect().<span class="kw">await</span><span class="question-mark">?</span>;
+<a href=#330 id=330 data-nosnippet>330</a>    <span class="kw">if </span>rows.is_empty() {
+<a href=#331 id=331 data-nosnippet>331</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(toasty_core::Error::invalid_result(
+<a href=#332 id=332 data-nosnippet>332</a>            <span class="string">"conditional write probe returned no rows"</span>,
+<a href=#333 id=333 data-nosnippet>333</a>        ));
+<a href=#334 id=334 data-nosnippet>334</a>    }
+<a href=#335 id=335 data-nosnippet>335</a>
+<a href=#336 id=336 data-nosnippet>336</a>    <span class="prelude-val">Ok</span>(rows)
+<a href=#337 id=337 data-nosnippet>337</a>}
+<a href=#338 id=338 data-nosnippet>338</a>
+<a href=#339 id=339 data-nosnippet>339</a><span class="doccomment">/// Reads the two leading probe counts (`matched`, `conditioned`) from a
+<a href=#340 id=340 data-nosnippet>340</a>/// conditional write's result row.
+<a href=#341 id=341 data-nosnippet>341</a></span><span class="kw">fn </span>conditional_probe_counts(row: <span class="kw-2">&amp;</span>stmt::Value) -&gt; <span class="prelude-ty">Result</span>&lt;(i64, i64)&gt; {
+<a href=#342 id=342 data-nosnippet>342</a>    <span class="kw">let </span>stmt::Value::Record(record) = row <span class="kw">else </span>{
+<a href=#343 id=343 data-nosnippet>343</a>        <span class="kw">return </span><span class="prelude-val">Err</span>(toasty_core::Error::invalid_result(<span class="macro">format!</span>(
+<a href=#344 id=344 data-nosnippet>344</a>            <span class="string">"conditional write expected Record, got {row:?}"
+<a href=#345 id=345 data-nosnippet>345</a>        </span>)));
+<a href=#346 id=346 data-nosnippet>346</a>    };
+<a href=#347 id=347 data-nosnippet>347</a>
+<a href=#348 id=348 data-nosnippet>348</a>    <span class="kw">match </span>(record.fields.first(), record.fields.get(<span class="number">1</span>)) {
+<a href=#349 id=349 data-nosnippet>349</a>        (<span class="prelude-val">Some</span>(stmt::Value::I64(matched)), <span class="prelude-val">Some</span>(stmt::Value::I64(conditioned))) =&gt; {
+<a href=#350 id=350 data-nosnippet>350</a>            <span class="prelude-val">Ok</span>((<span class="kw-2">*</span>matched, <span class="kw-2">*</span>conditioned))
+<a href=#351 id=351 data-nosnippet>351</a>        }
+<a href=#352 id=352 data-nosnippet>352</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">Err</span>(toasty_core::Error::invalid_result(<span class="macro">format!</span>(
+<a href=#353 id=353 data-nosnippet>353</a>            <span class="string">"conditional write probe columns are not I64; row={row:?}"
+<a href=#354 id=354 data-nosnippet>354</a>        </span>))),
+<a href=#355 id=355 data-nosnippet>355</a>    }
+<a href=#356 id=356 data-nosnippet>356</a>}
 </code></pre></div></section></main></body></html>

@@ -243,112 +243,115 @@
 <a href=#243 id=243 data-nosnippet>243</a>        </span><span class="kw">let </span><span class="kw-2">mut </span>s = <span class="self">self</span>.scope(<span class="kw-2">&amp;</span>stmt.source);
 <a href=#244 id=244 data-nosnippet>244</a>
 <a href=#245 id=245 data-nosnippet>245</a>        s.visit_filter_mut(<span class="kw-2">&amp;mut </span>stmt.filter);
-<a href=#246 id=246 data-nosnippet>246</a>        s.visit_returning_mut(<span class="kw-2">&amp;mut </span>stmt.returning);
-<a href=#247 id=247 data-nosnippet>247</a>    }
-<a href=#248 id=248 data-nosnippet>248</a>
-<a href=#249 id=249 data-nosnippet>249</a>    <span class="kw">fn </span>visit_stmt_update_mut(<span class="kw-2">&amp;mut </span><span class="self">self</span>, stmt: <span class="kw-2">&amp;mut </span>stmt::Update) {
-<a href=#250 id=250 data-nosnippet>250</a>        <span class="comment">// `UpdateTarget::Query` is lifted into `UpdateTarget::Model` by the
-<a href=#251 id=251 data-nosnippet>251</a>        // pre-lowering `lower::lift_update_query::LiftUpdateQuery` pass, not
-<a href=#252 id=252 data-nosnippet>252</a>        // here.
-<a href=#253 id=253 data-nosnippet>253</a>        </span><span class="self">self</span>.visit_update_target_mut(<span class="kw-2">&amp;mut </span>stmt.target);
-<a href=#254 id=254 data-nosnippet>254</a>
-<a href=#255 id=255 data-nosnippet>255</a>        <span class="kw">let </span><span class="kw-2">mut </span>s = <span class="self">self</span>.scope(<span class="kw-2">&amp;</span>stmt.target);
-<a href=#256 id=256 data-nosnippet>256</a>        s.visit_assignments_mut(<span class="kw-2">&amp;mut </span>stmt.assignments);
+<a href=#246 id=246 data-nosnippet>246</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(group_by) = <span class="kw-2">&amp;mut </span>stmt.group_by {
+<a href=#247 id=247 data-nosnippet>247</a>            s.visit_group_by_mut(group_by);
+<a href=#248 id=248 data-nosnippet>248</a>        }
+<a href=#249 id=249 data-nosnippet>249</a>        s.visit_returning_mut(<span class="kw-2">&amp;mut </span>stmt.returning);
+<a href=#250 id=250 data-nosnippet>250</a>    }
+<a href=#251 id=251 data-nosnippet>251</a>
+<a href=#252 id=252 data-nosnippet>252</a>    <span class="kw">fn </span>visit_stmt_update_mut(<span class="kw-2">&amp;mut </span><span class="self">self</span>, stmt: <span class="kw-2">&amp;mut </span>stmt::Update) {
+<a href=#253 id=253 data-nosnippet>253</a>        <span class="comment">// `UpdateTarget::Query` is lifted into `UpdateTarget::Model` by the
+<a href=#254 id=254 data-nosnippet>254</a>        // pre-lowering `lower::lift_update_query::LiftUpdateQuery` pass, not
+<a href=#255 id=255 data-nosnippet>255</a>        // here.
+<a href=#256 id=256 data-nosnippet>256</a>        </span><span class="self">self</span>.visit_update_target_mut(<span class="kw-2">&amp;mut </span>stmt.target);
 <a href=#257 id=257 data-nosnippet>257</a>
-<a href=#258 id=258 data-nosnippet>258</a>        s.visit_filter_mut(<span class="kw-2">&amp;mut </span>stmt.filter);
-<a href=#259 id=259 data-nosnippet>259</a>
-<a href=#260 id=260 data-nosnippet>260</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(expr) = <span class="kw-2">&amp;mut </span>stmt.condition.expr {
-<a href=#261 id=261 data-nosnippet>261</a>            s.visit_expr_mut(expr);
-<a href=#262 id=262 data-nosnippet>262</a>        }
-<a href=#263 id=263 data-nosnippet>263</a>
-<a href=#264 id=264 data-nosnippet>264</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(returning) = <span class="kw-2">&amp;mut </span>stmt.returning {
-<a href=#265 id=265 data-nosnippet>265</a>            s.visit_returning_mut(returning);
-<a href=#266 id=266 data-nosnippet>266</a>        }
-<a href=#267 id=267 data-nosnippet>267</a>    }
-<a href=#268 id=268 data-nosnippet>268</a>}
-<a href=#269 id=269 data-nosnippet>269</a>
-<a href=#270 id=270 data-nosnippet>270</a><span class="kw">impl</span>&lt;<span class="lifetime">'a</span>&gt; Simplify&lt;<span class="lifetime">'a</span>&gt; {
-<a href=#271 id=271 data-nosnippet>271</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>new(schema: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Schema, capability: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Capability) -&gt; <span class="self">Self </span>{
-<a href=#272 id=272 data-nosnippet>272</a>        Simplify::with_context(stmt::ExprContext::new(schema), capability)
-<a href=#273 id=273 data-nosnippet>273</a>    }
-<a href=#274 id=274 data-nosnippet>274</a>
-<a href=#275 id=275 data-nosnippet>275</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>with_context(cx: stmt::ExprContext&lt;<span class="lifetime">'a</span>&gt;, capability: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Capability) -&gt; <span class="self">Self </span>{
-<a href=#276 id=276 data-nosnippet>276</a>        Simplify {
-<a href=#277 id=277 data-nosnippet>277</a>            cx,
-<a href=#278 id=278 data-nosnippet>278</a>            capability,
-<a href=#279 id=279 data-nosnippet>279</a>            positive_filter: <span class="bool-val">false</span>,
-<a href=#280 id=280 data-nosnippet>280</a>        }
-<a href=#281 id=281 data-nosnippet>281</a>    }
-<a href=#282 id=282 data-nosnippet>282</a>
-<a href=#283 id=283 data-nosnippet>283</a>    <span class="doccomment">/// Return a new `Simplify` instance that operates on a nested scope
-<a href=#284 id=284 data-nosnippet>284</a>    /// targeting the provided relation.
-<a href=#285 id=285 data-nosnippet>285</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>scope&lt;<span class="lifetime">'scope</span>&gt;(
-<a href=#286 id=286 data-nosnippet>286</a>        <span class="kw-2">&amp;</span><span class="lifetime">'scope </span><span class="self">self</span>,
-<a href=#287 id=287 data-nosnippet>287</a>        target: <span class="kw">impl </span>IntoExprTarget&lt;<span class="lifetime">'scope</span>&gt;,
-<a href=#288 id=288 data-nosnippet>288</a>    ) -&gt; Simplify&lt;<span class="lifetime">'scope</span>&gt; {
-<a href=#289 id=289 data-nosnippet>289</a>        Simplify {
-<a href=#290 id=290 data-nosnippet>290</a>            cx: <span class="self">self</span>.cx.scope(target),
-<a href=#291 id=291 data-nosnippet>291</a>            capability: <span class="self">self</span>.capability,
-<a href=#292 id=292 data-nosnippet>292</a>            positive_filter: <span class="bool-val">false</span>,
-<a href=#293 id=293 data-nosnippet>293</a>        }
-<a href=#294 id=294 data-nosnippet>294</a>    }
-<a href=#295 id=295 data-nosnippet>295</a>
-<a href=#296 id=296 data-nosnippet>296</a>    <span class="doccomment">/// Returns the source model
-<a href=#297 id=297 data-nosnippet>297</a>    </span><span class="kw">fn </span>flatten_nested_unions(expr_set_op: <span class="kw-2">&amp;mut </span>stmt::ExprSetOp, operands: <span class="kw-2">&amp;mut </span>Vec&lt;stmt::ExprSet&gt;) {
-<a href=#298 id=298 data-nosnippet>298</a>        <span class="macro">assert!</span>(expr_set_op.is_union());
-<a href=#299 id=299 data-nosnippet>299</a>
-<a href=#300 id=300 data-nosnippet>300</a>        <span class="kw">for </span>expr_set <span class="kw">in </span><span class="kw-2">&amp;mut </span>expr_set_op.operands {
-<a href=#301 id=301 data-nosnippet>301</a>            <span class="kw">match </span>expr_set {
-<a href=#302 id=302 data-nosnippet>302</a>                stmt::ExprSet::SetOp(nested_set_op) <span class="kw">if </span>nested_set_op.is_union() =&gt; {
-<a href=#303 id=303 data-nosnippet>303</a>                    <span class="self">Self</span>::flatten_nested_unions(nested_set_op, operands)
-<a href=#304 id=304 data-nosnippet>304</a>                }
-<a href=#305 id=305 data-nosnippet>305</a>                <span class="comment">// Just drop operands that produce no rows
-<a href=#306 id=306 data-nosnippet>306</a>                </span>expr_set <span class="kw">if </span>expr_set.is_empty() =&gt; {}
-<a href=#307 id=307 data-nosnippet>307</a>                stmt::ExprSet::Select(select) =&gt; {
-<a href=#308 id=308 data-nosnippet>308</a>                    <span class="kw">if let </span><span class="prelude-val">Some</span>(stmt::ExprSet::Select(tail)) = operands.last_mut() {
-<a href=#309 id=309 data-nosnippet>309</a>                        <span class="macro">todo!</span>(<span class="string">"merge select={:#?} tail={:#?}"</span>, select, tail);
-<a href=#310 id=310 data-nosnippet>310</a>                    }
-<a href=#311 id=311 data-nosnippet>311</a>
-<a href=#312 id=312 data-nosnippet>312</a>                    operands.push(std::mem::take(expr_set));
-<a href=#313 id=313 data-nosnippet>313</a>                }
-<a href=#314 id=314 data-nosnippet>314</a>                stmt::ExprSet::Values(values) =&gt; {
-<a href=#315 id=315 data-nosnippet>315</a>                    <span class="kw">if let </span><span class="prelude-val">Some</span>(stmt::ExprSet::Values(tail)) = operands.last_mut() {
-<a href=#316 id=316 data-nosnippet>316</a>                        tail.rows.append(<span class="kw-2">&amp;mut </span>values.rows);
-<a href=#317 id=317 data-nosnippet>317</a>                        <span class="kw">continue</span>;
-<a href=#318 id=318 data-nosnippet>318</a>                    }
-<a href=#319 id=319 data-nosnippet>319</a>
-<a href=#320 id=320 data-nosnippet>320</a>                    operands.push(std::mem::take(expr_set));
-<a href=#321 id=321 data-nosnippet>321</a>                }
-<a href=#322 id=322 data-nosnippet>322</a>                <span class="kw">_ </span>=&gt; <span class="macro">todo!</span>(<span class="string">"expr={:#?}"</span>, expr_set),
-<a href=#323 id=323 data-nosnippet>323</a>            }
-<a href=#324 id=324 data-nosnippet>324</a>        }
-<a href=#325 id=325 data-nosnippet>325</a>    }
-<a href=#326 id=326 data-nosnippet>326</a>}
-<a href=#327 id=327 data-nosnippet>327</a>
-<a href=#328 id=328 data-nosnippet>328</a><span class="comment">// Equivalence preserves independent evaluations of non-deterministic expressions.
-<a href=#329 id=329 data-nosnippet>329</a></span><span class="kw">fn </span>dedup_operands(operands: <span class="kw-2">&amp;mut </span>Vec&lt;Expr&gt;) {
-<a href=#330 id=330 data-nosnippet>330</a>    <span class="kw">let </span><span class="kw-2">mut </span>seen: Vec&lt;Expr&gt; = Vec::new();
-<a href=#331 id=331 data-nosnippet>331</a>    operands.retain(|operand| {
-<a href=#332 id=332 data-nosnippet>332</a>        <span class="kw">if </span>seen.iter().any(|e| e.is_equivalent_to(operand)) {
-<a href=#333 id=333 data-nosnippet>333</a>            <span class="bool-val">false
-<a href=#334 id=334 data-nosnippet>334</a>        </span>} <span class="kw">else </span>{
-<a href=#335 id=335 data-nosnippet>335</a>            seen.push(operand.clone());
-<a href=#336 id=336 data-nosnippet>336</a>            <span class="bool-val">true
-<a href=#337 id=337 data-nosnippet>337</a>        </span>}
-<a href=#338 id=338 data-nosnippet>338</a>    });
-<a href=#339 id=339 data-nosnippet>339</a>}
-<a href=#340 id=340 data-nosnippet>340</a>
-<a href=#341 id=341 data-nosnippet>341</a><span class="comment">// Nullable operands do not satisfy the complement law in three-valued logic.
-<a href=#342 id=342 data-nosnippet>342</a></span><span class="kw">fn </span>has_complement(operands: <span class="kw-2">&amp;</span>[Expr]) -&gt; bool {
-<a href=#343 id=343 data-nosnippet>343</a>    operands.iter().any(|operand| {
-<a href=#344 id=344 data-nosnippet>344</a>        !<span class="macro">matches!</span>(operand, Expr::Not(<span class="kw">_</span>))
-<a href=#345 id=345 data-nosnippet>345</a>            &amp;&amp; operand.is_always_non_nullable()
-<a href=#346 id=346 data-nosnippet>346</a>            &amp;&amp; operands
-<a href=#347 id=347 data-nosnippet>347</a>                .iter()
-<a href=#348 id=348 data-nosnippet>348</a>                .any(|other| <span class="macro">matches!</span>(other, Expr::Not(not) <span class="kw">if </span>not.expr.is_equivalent_to(operand)))
-<a href=#349 id=349 data-nosnippet>349</a>    })
-<a href=#350 id=350 data-nosnippet>350</a>}
-<a href=#351 id=351 data-nosnippet>351</a>
-<a href=#352 id=352 data-nosnippet>352</a><span class="attr">#[cfg(test)]
-<a href=#353 id=353 data-nosnippet>353</a></span><span class="kw">mod </span>tests;
+<a href=#258 id=258 data-nosnippet>258</a>        <span class="kw">let </span><span class="kw-2">mut </span>s = <span class="self">self</span>.scope(<span class="kw-2">&amp;</span>stmt.target);
+<a href=#259 id=259 data-nosnippet>259</a>        s.visit_assignments_mut(<span class="kw-2">&amp;mut </span>stmt.assignments);
+<a href=#260 id=260 data-nosnippet>260</a>
+<a href=#261 id=261 data-nosnippet>261</a>        s.visit_filter_mut(<span class="kw-2">&amp;mut </span>stmt.filter);
+<a href=#262 id=262 data-nosnippet>262</a>
+<a href=#263 id=263 data-nosnippet>263</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(expr) = <span class="kw-2">&amp;mut </span>stmt.condition.expr {
+<a href=#264 id=264 data-nosnippet>264</a>            s.visit_expr_mut(expr);
+<a href=#265 id=265 data-nosnippet>265</a>        }
+<a href=#266 id=266 data-nosnippet>266</a>
+<a href=#267 id=267 data-nosnippet>267</a>        <span class="kw">if let </span><span class="prelude-val">Some</span>(returning) = <span class="kw-2">&amp;mut </span>stmt.returning {
+<a href=#268 id=268 data-nosnippet>268</a>            s.visit_returning_mut(returning);
+<a href=#269 id=269 data-nosnippet>269</a>        }
+<a href=#270 id=270 data-nosnippet>270</a>    }
+<a href=#271 id=271 data-nosnippet>271</a>}
+<a href=#272 id=272 data-nosnippet>272</a>
+<a href=#273 id=273 data-nosnippet>273</a><span class="kw">impl</span>&lt;<span class="lifetime">'a</span>&gt; Simplify&lt;<span class="lifetime">'a</span>&gt; {
+<a href=#274 id=274 data-nosnippet>274</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>new(schema: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Schema, capability: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Capability) -&gt; <span class="self">Self </span>{
+<a href=#275 id=275 data-nosnippet>275</a>        Simplify::with_context(stmt::ExprContext::new(schema), capability)
+<a href=#276 id=276 data-nosnippet>276</a>    }
+<a href=#277 id=277 data-nosnippet>277</a>
+<a href=#278 id=278 data-nosnippet>278</a>    <span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>with_context(cx: stmt::ExprContext&lt;<span class="lifetime">'a</span>&gt;, capability: <span class="kw-2">&amp;</span><span class="lifetime">'a </span>Capability) -&gt; <span class="self">Self </span>{
+<a href=#279 id=279 data-nosnippet>279</a>        Simplify {
+<a href=#280 id=280 data-nosnippet>280</a>            cx,
+<a href=#281 id=281 data-nosnippet>281</a>            capability,
+<a href=#282 id=282 data-nosnippet>282</a>            positive_filter: <span class="bool-val">false</span>,
+<a href=#283 id=283 data-nosnippet>283</a>        }
+<a href=#284 id=284 data-nosnippet>284</a>    }
+<a href=#285 id=285 data-nosnippet>285</a>
+<a href=#286 id=286 data-nosnippet>286</a>    <span class="doccomment">/// Return a new `Simplify` instance that operates on a nested scope
+<a href=#287 id=287 data-nosnippet>287</a>    /// targeting the provided relation.
+<a href=#288 id=288 data-nosnippet>288</a>    </span><span class="kw">pub</span>(<span class="kw">crate</span>) <span class="kw">fn </span>scope&lt;<span class="lifetime">'scope</span>&gt;(
+<a href=#289 id=289 data-nosnippet>289</a>        <span class="kw-2">&amp;</span><span class="lifetime">'scope </span><span class="self">self</span>,
+<a href=#290 id=290 data-nosnippet>290</a>        target: <span class="kw">impl </span>IntoExprTarget&lt;<span class="lifetime">'scope</span>&gt;,
+<a href=#291 id=291 data-nosnippet>291</a>    ) -&gt; Simplify&lt;<span class="lifetime">'scope</span>&gt; {
+<a href=#292 id=292 data-nosnippet>292</a>        Simplify {
+<a href=#293 id=293 data-nosnippet>293</a>            cx: <span class="self">self</span>.cx.scope(target),
+<a href=#294 id=294 data-nosnippet>294</a>            capability: <span class="self">self</span>.capability,
+<a href=#295 id=295 data-nosnippet>295</a>            positive_filter: <span class="bool-val">false</span>,
+<a href=#296 id=296 data-nosnippet>296</a>        }
+<a href=#297 id=297 data-nosnippet>297</a>    }
+<a href=#298 id=298 data-nosnippet>298</a>
+<a href=#299 id=299 data-nosnippet>299</a>    <span class="doccomment">/// Returns the source model
+<a href=#300 id=300 data-nosnippet>300</a>    </span><span class="kw">fn </span>flatten_nested_unions(expr_set_op: <span class="kw-2">&amp;mut </span>stmt::ExprSetOp, operands: <span class="kw-2">&amp;mut </span>Vec&lt;stmt::ExprSet&gt;) {
+<a href=#301 id=301 data-nosnippet>301</a>        <span class="macro">assert!</span>(expr_set_op.is_union());
+<a href=#302 id=302 data-nosnippet>302</a>
+<a href=#303 id=303 data-nosnippet>303</a>        <span class="kw">for </span>expr_set <span class="kw">in </span><span class="kw-2">&amp;mut </span>expr_set_op.operands {
+<a href=#304 id=304 data-nosnippet>304</a>            <span class="kw">match </span>expr_set {
+<a href=#305 id=305 data-nosnippet>305</a>                stmt::ExprSet::SetOp(nested_set_op) <span class="kw">if </span>nested_set_op.is_union() =&gt; {
+<a href=#306 id=306 data-nosnippet>306</a>                    <span class="self">Self</span>::flatten_nested_unions(nested_set_op, operands)
+<a href=#307 id=307 data-nosnippet>307</a>                }
+<a href=#308 id=308 data-nosnippet>308</a>                <span class="comment">// Just drop operands that produce no rows
+<a href=#309 id=309 data-nosnippet>309</a>                </span>expr_set <span class="kw">if </span>expr_set.is_empty() =&gt; {}
+<a href=#310 id=310 data-nosnippet>310</a>                stmt::ExprSet::Select(select) =&gt; {
+<a href=#311 id=311 data-nosnippet>311</a>                    <span class="kw">if let </span><span class="prelude-val">Some</span>(stmt::ExprSet::Select(tail)) = operands.last_mut() {
+<a href=#312 id=312 data-nosnippet>312</a>                        <span class="macro">todo!</span>(<span class="string">"merge select={:#?} tail={:#?}"</span>, select, tail);
+<a href=#313 id=313 data-nosnippet>313</a>                    }
+<a href=#314 id=314 data-nosnippet>314</a>
+<a href=#315 id=315 data-nosnippet>315</a>                    operands.push(std::mem::take(expr_set));
+<a href=#316 id=316 data-nosnippet>316</a>                }
+<a href=#317 id=317 data-nosnippet>317</a>                stmt::ExprSet::Values(values) =&gt; {
+<a href=#318 id=318 data-nosnippet>318</a>                    <span class="kw">if let </span><span class="prelude-val">Some</span>(stmt::ExprSet::Values(tail)) = operands.last_mut() {
+<a href=#319 id=319 data-nosnippet>319</a>                        tail.rows.append(<span class="kw-2">&amp;mut </span>values.rows);
+<a href=#320 id=320 data-nosnippet>320</a>                        <span class="kw">continue</span>;
+<a href=#321 id=321 data-nosnippet>321</a>                    }
+<a href=#322 id=322 data-nosnippet>322</a>
+<a href=#323 id=323 data-nosnippet>323</a>                    operands.push(std::mem::take(expr_set));
+<a href=#324 id=324 data-nosnippet>324</a>                }
+<a href=#325 id=325 data-nosnippet>325</a>                <span class="kw">_ </span>=&gt; <span class="macro">todo!</span>(<span class="string">"expr={:#?}"</span>, expr_set),
+<a href=#326 id=326 data-nosnippet>326</a>            }
+<a href=#327 id=327 data-nosnippet>327</a>        }
+<a href=#328 id=328 data-nosnippet>328</a>    }
+<a href=#329 id=329 data-nosnippet>329</a>}
+<a href=#330 id=330 data-nosnippet>330</a>
+<a href=#331 id=331 data-nosnippet>331</a><span class="comment">// Equivalence preserves independent evaluations of non-deterministic expressions.
+<a href=#332 id=332 data-nosnippet>332</a></span><span class="kw">fn </span>dedup_operands(operands: <span class="kw-2">&amp;mut </span>Vec&lt;Expr&gt;) {
+<a href=#333 id=333 data-nosnippet>333</a>    <span class="kw">let </span><span class="kw-2">mut </span>seen: Vec&lt;Expr&gt; = Vec::new();
+<a href=#334 id=334 data-nosnippet>334</a>    operands.retain(|operand| {
+<a href=#335 id=335 data-nosnippet>335</a>        <span class="kw">if </span>seen.iter().any(|e| e.is_equivalent_to(operand)) {
+<a href=#336 id=336 data-nosnippet>336</a>            <span class="bool-val">false
+<a href=#337 id=337 data-nosnippet>337</a>        </span>} <span class="kw">else </span>{
+<a href=#338 id=338 data-nosnippet>338</a>            seen.push(operand.clone());
+<a href=#339 id=339 data-nosnippet>339</a>            <span class="bool-val">true
+<a href=#340 id=340 data-nosnippet>340</a>        </span>}
+<a href=#341 id=341 data-nosnippet>341</a>    });
+<a href=#342 id=342 data-nosnippet>342</a>}
+<a href=#343 id=343 data-nosnippet>343</a>
+<a href=#344 id=344 data-nosnippet>344</a><span class="comment">// Nullable operands do not satisfy the complement law in three-valued logic.
+<a href=#345 id=345 data-nosnippet>345</a></span><span class="kw">fn </span>has_complement(operands: <span class="kw-2">&amp;</span>[Expr]) -&gt; bool {
+<a href=#346 id=346 data-nosnippet>346</a>    operands.iter().any(|operand| {
+<a href=#347 id=347 data-nosnippet>347</a>        !<span class="macro">matches!</span>(operand, Expr::Not(<span class="kw">_</span>))
+<a href=#348 id=348 data-nosnippet>348</a>            &amp;&amp; operand.is_always_non_nullable()
+<a href=#349 id=349 data-nosnippet>349</a>            &amp;&amp; operands
+<a href=#350 id=350 data-nosnippet>350</a>                .iter()
+<a href=#351 id=351 data-nosnippet>351</a>                .any(|other| <span class="macro">matches!</span>(other, Expr::Not(not) <span class="kw">if </span>not.expr.is_equivalent_to(operand)))
+<a href=#352 id=352 data-nosnippet>352</a>    })
+<a href=#353 id=353 data-nosnippet>353</a>}
+<a href=#354 id=354 data-nosnippet>354</a>
+<a href=#355 id=355 data-nosnippet>355</a><span class="attr">#[cfg(test)]
+<a href=#356 id=356 data-nosnippet>356</a></span><span class="kw">mod </span>tests;
 </code></pre></div></section></main></body></html>
