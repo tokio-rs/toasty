@@ -160,6 +160,14 @@ impl VisitMut for Simplify<'_> {
 
         s.visit_filter_mut(&mut stmt.filter);
 
+        if let Some(order_by) = &mut stmt.order_by {
+            s.visit_order_by_mut(order_by);
+        }
+
+        if let Some(limit) = &mut stmt.limit {
+            s.visit_limit_mut(limit);
+        }
+
         if let Some(returning) = &mut stmt.returning {
             s.visit_returning_mut(returning);
         }

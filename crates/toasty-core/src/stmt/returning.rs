@@ -26,6 +26,10 @@ pub enum Returning {
     /// Return whether the operation changed any rows.
     Changed,
 
+    /// Return the number of records the operation affected directly, as a
+    /// `u64`. Used by counted deletes.
+    Count,
+
     /// Return every column produced by the source.
     Star,
 

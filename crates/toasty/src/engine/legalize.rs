@@ -13,10 +13,12 @@
 //! between backends that share a representation (quoting, placeholders) are
 //! the serializer's job (`toasty-sql`), not legalization's.
 //!
-//! One rule module exists today: [`document`], which rewrites `#[document]`
-//! path reads into the resolved [`FuncJsonExtract`](stmt::FuncJsonExtract)
-//! name paths drivers consume. Future per-backend rewrites join it as sibling
-//! modules, invoked from [`Engine::legalize_statement`].
+//! Rule modules: [`document`] rewrites `#[document]` path reads into the
+//! resolved [`FuncJsonExtract`](stmt::FuncJsonExtract) name paths drivers
+//! consume; [`bounded_delete`] moves a bounded delete's `LIMIT` into a
+//! primary-key subquery on backends without a native delete limit. Future
+//! per-backend rewrites join them as sibling modules, invoked from
+//! [`Engine::legalize_statement`].
 //!
 //! Entry points: [`Engine::prepare_for_driver`] legalizes a full statement
 //! and extracts its bind parameters; [`Engine::legalize_table_expr`]
@@ -26,6 +28,7 @@
 use super::Engine;
 use toasty_core::{driver::operation::TypedValue, stmt};
 
+mod bounded_delete;
 mod document;
 
 impl Engine {
@@ -50,6 +53,7 @@ impl Engine {
 
     /// Legalize a full statement: run every rule module over it.
     fn legalize_statement(&self, stmt: &mut stmt::Statement) {
+        bounded_delete::statement(&self.schema, self.capability(), stmt);
         document::statement(&self.schema, self.capability(), stmt);
     }
 

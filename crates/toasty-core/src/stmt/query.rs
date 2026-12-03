@@ -159,11 +159,23 @@ impl Query {
 
     /// Converts this query into a [`Delete`] statement. The query body must
     /// be a `SELECT`.
+    ///
+    /// The query's `LIMIT` carries over and bounds the delete. Its `ORDER BY`
+    /// carries over only alongside a `LIMIT`, where it chooses which rows are
+    /// removed.
     pub fn delete(self) -> Delete {
         match self.body {
             ExprSet::Select(select) => Delete {
                 from: select.source,
                 filter: select.filter,
+                // Ordering only chooses which rows a bounded delete removes;
+                // an unbounded delete removes every match, so drop it.
+                order_by: if self.limit.is_some() {
+                    self.order_by
+                } else {
+                    None
+                },
+                limit: self.limit,
                 returning: None,
                 condition: Default::default(),
             },

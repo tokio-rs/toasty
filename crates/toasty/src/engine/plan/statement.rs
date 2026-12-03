@@ -242,6 +242,12 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
     fn plan(&mut self, mut stmt: stmt::Statement) -> Result<()> {
         let mut returning = stmt.take_returning();
 
+        if let stmt::Statement::Delete(delete) = &stmt
+            && (delete.is_bounded() || matches!(returning, Some(stmt::Returning::Count)))
+        {
+            self.verify_direct_delete(delete)?;
+        }
+
         // For single VALUES queries (e.g., batch queries), the VALUES body is
         // the output expression. Extract it as a returning value so the planner
         // can wire up sub-statement dependencies. An empty VALUES body (e.g. an
@@ -382,7 +388,11 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
 
         let is_returning_projection = matches!(returning, Some(stmt::Returning::Project(..)));
         debug_assert!(
-            is_returning_projection || matches!(returning, None | Some(stmt::Returning::Expr(..)))
+            is_returning_projection
+                || matches!(
+                    returning,
+                    None | Some(stmt::Returning::Expr(..)) | Some(stmt::Returning::Count)
+                )
         );
 
         match returning {
@@ -915,6 +925,63 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
         }
     }
 
+    /// A bounded or counted delete must compile to exactly one driver
+    /// statement over the target table: its bound and count describe that
+    /// statement alone. Reject a delete that lowering expanded into other
+    /// Toasty writes (cascades, relation cleanup) or whose filter reads other
+    /// tables (relation traversal), before anything is written.
+    fn verify_direct_delete(&self, delete: &stmt::Delete) -> Result<()> {
+        let what = if delete.is_bounded() {
+            "bounded deletes"
+        } else {
+            "counted deletes"
+        };
+
+        // Statements lowering created on this delete's behalf (cascades,
+        // relation cleanup) are allocated while it is lowered, so their ids
+        // follow its own. Deps with smaller ids are inherited ordering edges
+        // (e.g. earlier members of a batch), not part of this delete.
+        if self
+            .stmt_info
+            .deps
+            .iter()
+            .any(|(&dep, &kind)| kind == hir::DepKind::Statement && dep > self.stmt_id)
+        {
+            return Err(toasty_core::Error::unsupported_feature(format!(
+                "{what} do not support models whose delete expands into other writes \
+                 (e.g. cascading relation deletes)"
+            )));
+        }
+
+        let mut reads_other_tables = !self.stmt_info.args.is_empty();
+        stmt::visit::for_each_expr(&delete.filter, |expr| {
+            if matches!(
+                expr,
+                stmt::Expr::Stmt(_)
+                    | stmt::Expr::Exists(_)
+                    | stmt::Expr::InSubquery(_)
+                    | stmt::Expr::Arg(_)
+            ) {
+                reads_other_tables = true;
+            }
+        });
+        for order_by_expr in delete.order_by.iter().flat_map(|order_by| &order_by.exprs) {
+            stmt::visit::for_each_expr(&order_by_expr.expr, |expr| {
+                if matches!(expr, stmt::Expr::Stmt(_) | stmt::Expr::Arg(_)) {
+                    reads_other_tables = true;
+                }
+            });
+        }
+
+        if reads_other_tables {
+            return Err(toasty_core::Error::unsupported_feature(format!(
+                "{what} only support filters and ordering on the target model's own fields"
+            )));
+        }
+
+        Ok(())
+    }
+
     // ===== Plan data loading phase =====
 
     fn plan_data_loading(
@@ -930,6 +997,24 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                 "{} does not support count() queries",
                 self.planner.engine.capability().driver_name
             )));
+        }
+
+        // A bounded delete with `LIMIT 0` removes nothing: plan it as a
+        // constant so no data statement reaches the driver. A counted delete
+        // folds to its result, `0`, and needs no `CountRows`.
+        if let stmt::Statement::Delete(delete) = &stmt
+            && let Some(stmt::Limit::Offset(limit)) = &delete.limit
+            && limit.limit.as_i64_literal() == Some(0)
+        {
+            if matches!(returning, Some(stmt::Returning::Count)) {
+                *returning = None;
+                return Ok(self.insert_const(stmt::Value::U64(0), stmt::Type::U64));
+            }
+
+            return Ok(self.insert_const(
+                Vec::<stmt::Value>::new(),
+                stmt::Type::list(stmt::Type::empty_sparse_record()),
+            ));
         }
 
         if let Some(node_id) = self.plan_const_or_empty_statement(&stmt, returning) {
@@ -2347,6 +2432,9 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                         })
                     }
                 }
+                stmt::Returning::Count => self.insert_mir_with_deps(mir::CountRows {
+                    input: data_load_node_id,
+                }),
                 returning => panic!("unexpected `stmt::Returning` kind; returning={returning:#?}"),
             }
         } else {
@@ -2361,11 +2449,8 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
     fn insert_const(&mut self, value: impl Into<stmt::Value>, ty: stmt::Type) -> mir::NodeId {
         let value = value.into();
 
-        // Type check
-        debug_assert!(
-            ty.is_list(),
-            "const types must be of type `stmt::Type::List`"
-        );
+        // Type check. A const is usually a row list; a statement whose result
+        // is a single value (e.g. a counted delete folded to `0`) is a scalar.
         debug_assert!(
             value.is_a(&self.planner.engine.schema.app, &ty),
             "const type mismatch; expected={ty:#?}; actual={value:#?}",

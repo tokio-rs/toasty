@@ -2,10 +2,12 @@ use toasty_core::stmt;
 
 use crate::engine::mir;
 
-/// A constant list of values.
+/// A constant value.
 ///
 /// Used to inject static data into the operation graph, such as literal values
-/// from the query or pre-computed results.
+/// from the query or pre-computed results. Usually a list of rows standing in
+/// for a statement's data load; a statement whose result is a single value
+/// (a counted delete folded to `0`) uses a scalar.
 #[derive(Debug)]
 pub(crate) struct Const {
     /// The constant rows.

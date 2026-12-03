@@ -1496,6 +1496,7 @@ where
             }
         }
         Returning::Changed => {}
+        Returning::Count => {}
         Returning::Star => {}
         Returning::Project(expr) => v.visit_expr(expr),
         Returning::Expr(expr) => v.visit_expr(expr),
@@ -1585,6 +1586,15 @@ where
 {
     v.visit_source(&node.from);
     v.visit_filter(&node.filter);
+
+    if let Some(order_by) = &node.order_by {
+        v.visit_order_by(order_by);
+    }
+
+    if let Some(limit) = &node.limit {
+        v.visit_limit(limit);
+    }
+
     v.visit_condition(&node.condition);
 
     if let Some(returning) = &node.returning {

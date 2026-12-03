@@ -1,4 +1,6 @@
-use super::{Condition, Node, Query, Returning, Source, Statement, Visit, VisitMut};
+use super::{
+    Condition, Limit, Node, OrderBy, Query, Returning, Source, Statement, Visit, VisitMut,
+};
 use crate::stmt::{self, Filter};
 
 /// A `DELETE` statement that removes existing records.
@@ -15,7 +17,10 @@ use crate::stmt::{self, Filter};
 /// let delete = Delete {
 ///     from: Source::from(ModelId(0)),
 ///     filter: Filter::default(),
+///     order_by: None,
+///     limit: None,
 ///     returning: None,
+///     condition: Default::default(),
 /// };
 /// ```
 #[derive(Debug, Clone, PartialEq)]
@@ -25,6 +30,16 @@ pub struct Delete {
 
     /// Filter selecting which records to delete (`WHERE` clause).
     pub filter: Filter,
+
+    /// Optional ordering that chooses which matching records a bounded delete
+    /// removes. Only meaningful together with [`limit`](Self::limit).
+    pub order_by: Option<OrderBy>,
+
+    /// Optional bound on the number of records removed (`LIMIT` clause).
+    ///
+    /// The bound applies to records deleted directly from the target, not to
+    /// rows removed by triggers or cascades.
+    pub limit: Option<Limit>,
 
     /// Optional `RETURNING` clause.
     pub returning: Option<Returning>,
@@ -36,6 +51,16 @@ pub struct Delete {
 }
 
 impl Delete {
+    /// Returns `true` if this delete carries a `LIMIT` bound.
+    pub fn is_bounded(&self) -> bool {
+        self.limit.is_some()
+    }
+
+    /// Returns `true` if this delete returns the number of deleted records.
+    pub fn is_counted(&self) -> bool {
+        matches!(self.returning, Some(Returning::Count))
+    }
+
     /// Returns a [`Query`] that selects the records this delete would remove.
     pub fn selection(&self) -> Query {
         stmt::Query::new_select(self.from.model_id_unwrap(), self.filter.clone())

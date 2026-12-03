@@ -446,6 +446,7 @@ impl<'a, T: Resolve> ExprContext<'a, T> {
                 if single { ty } else { Type::list(ty) }
             }
             Returning::Changed => todo!(),
+            Returning::Count => Type::U64,
             Returning::Star => todo!(),
             Returning::Project(expr) => {
                 let ty = self.infer_expr_ty2(args, expr, false);
