@@ -137,6 +137,7 @@ fn schema() -> Schema {
         comment: None,
         table_name: "objects".to_string(),
         indices: vec![],
+        referenced_fields: vec![],
         version_field: None,
     });
 
