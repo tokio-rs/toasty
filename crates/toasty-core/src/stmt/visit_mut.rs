@@ -1498,6 +1498,7 @@ where
             }
         }
         Returning::Changed => {}
+        Returning::Count => {}
         Returning::Star => {}
         Returning::Project(expr) => v.visit_expr_mut(expr),
         Returning::Expr(expr) => v.visit_expr_mut(expr),
@@ -1587,6 +1588,15 @@ where
 {
     v.visit_source_mut(&mut node.from);
     v.visit_filter_mut(&mut node.filter);
+
+    if let Some(order_by) = &mut node.order_by {
+        v.visit_order_by_mut(order_by);
+    }
+
+    if let Some(limit) = &mut node.limit {
+        v.visit_limit_mut(limit);
+    }
+
     v.visit_condition_mut(&mut node.condition);
 
     if let Some(returning) = &mut node.returning {

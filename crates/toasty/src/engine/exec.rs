@@ -1,6 +1,8 @@
 mod branch;
 pub(crate) use branch::If;
 
+mod count_rows;
+
 mod delete_by_key;
 
 mod eval;
@@ -173,6 +175,7 @@ impl Exec<'_> {
             // between slots without buffering.
             Operation::Alias(op) => self.vars.load(op.input).await?,
             Operation::Const(op) => ExecResponse::from_rows(Rows::Value(op.value.clone())),
+            Operation::CountRows(op) => self.exec_count_rows(op).await?,
             Operation::DeleteByKey(op) => self.exec_delete_by_key(op).await?,
             Operation::Eval(op) => self.exec_eval(op).await?,
             Operation::ExecStatement(op) => self.exec_statement(op).await?,

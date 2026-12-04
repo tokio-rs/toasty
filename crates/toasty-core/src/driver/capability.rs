@@ -74,6 +74,22 @@ pub struct Capability {
     /// not atomic relative to concurrent writers.
     pub returning_from_update: bool,
 
+    /// Whether the driver executes a bounded delete
+    /// (`.limit(n).delete()`) as one statement that removes at most `n`
+    /// rows directly from the target table.
+    ///
+    /// When `false`, the verifier rejects a bounded delete with
+    /// `unsupported_feature` before anything is written.
+    pub bounded_delete: bool,
+
+    /// Whether the driver reports the exact number of rows a single-table
+    /// delete removed directly, excluding rows changed by triggers or
+    /// foreign-key actions.
+    ///
+    /// When `false`, the verifier rejects `.affected_count()` on a delete
+    /// with `unsupported_feature` before anything is written.
+    pub delete_count: bool,
+
     /// Whether an upsert may target the table's primary key.
     ///
     /// When `false`, the verifier returns `unsupported_feature` before
@@ -695,6 +711,8 @@ impl Capability {
         schema_mutations: SchemaMutations::SQLITE,
         schema_comments: SchemaComments::UNSUPPORTED,
         cte_with_update: false,
+        bounded_delete: true,
+        delete_count: true,
         select_for_update: false,
         returning_from_insert: true,
         returning_from_update: true,
@@ -795,6 +813,8 @@ impl Capability {
     pub const POSTGRESQL: Self = Self {
         driver_name: "PostgreSQL",
         cte_with_update: true,
+        bounded_delete: true,
+        delete_count: true,
         sql: Some(Dialect::Postgresql),
         sql_placeholder: Some(SqlPlaceholder::DollarNumber),
         storage_types: StorageTypes::POSTGRESQL,
@@ -869,6 +889,8 @@ impl Capability {
     pub const MYSQL: Self = Self {
         driver_name: "MySQL",
         cte_with_update: false,
+        bounded_delete: true,
+        delete_count: true,
         sql: Some(Dialect::Mysql),
         sql_placeholder: Some(SqlPlaceholder::QuestionMark),
         storage_types: StorageTypes::MYSQL,
@@ -971,6 +993,8 @@ impl Capability {
         schema_mutations: SchemaMutations::DYNAMODB,
         schema_comments: SchemaComments::UNSUPPORTED,
         cte_with_update: false,
+        bounded_delete: false,
+        delete_count: false,
         select_for_update: false,
         returning_from_insert: false,
         returning_from_update: false,

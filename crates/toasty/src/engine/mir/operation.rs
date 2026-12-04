@@ -1,8 +1,8 @@
 use crate::engine::effect;
 
 use super::{
-    Alias, Const, DeleteByKey, Eval, ExecStatement, Filter, FindPkByIndex, GetByKey, NestedMerge,
-    Node, QueryPk, ReadModifyWrite, Repeat, Scan, UpdateByKey, Upsert,
+    Alias, Const, CountRows, DeleteByKey, Eval, ExecStatement, Filter, FindPkByIndex, GetByKey,
+    NestedMerge, Node, QueryPk, ReadModifyWrite, Repeat, Scan, UpdateByKey, Upsert,
 };
 
 /// A step in the query execution plan.
@@ -16,6 +16,9 @@ pub(crate) enum Operation {
 
     /// A constant value
     Const(Const),
+
+    /// Report an input write's affected-row count as a `U64` value
+    CountRows(CountRows),
 
     DeleteByKey(DeleteByKey),
 
@@ -62,6 +65,7 @@ impl Operation {
         match self {
             Operation::Alias(_) => "alias",
             Operation::Const(_) => "const",
+            Operation::CountRows(_) => "count_rows",
             Operation::DeleteByKey(_) => "delete_by_key",
             Operation::Eval(_) => "eval",
             Operation::ExecStatement(_) => "exec_statement",
@@ -97,6 +101,7 @@ impl Operation {
 
             Operation::Alias(_)
             | Operation::Const(_)
+            | Operation::CountRows(_)
             | Operation::Eval(_)
             | Operation::Filter(_)
             | Operation::NestedMerge(_)
@@ -124,6 +129,7 @@ impl Operation {
 
             Operation::Alias(_)
             | Operation::Const(_)
+            | Operation::CountRows(_)
             | Operation::Eval(_)
             | Operation::Filter(_)
             | Operation::FindPkByIndex(_)

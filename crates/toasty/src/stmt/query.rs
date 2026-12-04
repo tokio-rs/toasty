@@ -326,6 +326,16 @@ impl<T> Query<T> {
     ///
     /// The returned `Delete<()>` does not return the removed records.
     ///
+    /// A [`limit`](Query::limit) on this query bounds the delete: at most `n`
+    /// matching records are removed, chosen by [`order_by`](Query::order_by)
+    /// when one is set. See [`Delete`] for the bounded-delete contract.
+    ///
+    /// # Panics
+    ///
+    /// Panics if this query has a limit and also carries includes, a
+    /// projection, or row locks. A bounded delete does not discard those
+    /// silently.
+    ///
     /// # Examples
     ///
     /// ```
@@ -341,6 +351,18 @@ impl<T> Query<T> {
     ///     .delete();
     /// ```
     pub fn delete(self) -> Delete<()> {
+        if self.untyped.limit.is_some() {
+            let plain_model = matches!(
+                &self.untyped.body,
+                stmt::ExprSet::Select(select)
+                    if matches!(&select.returning, Returning::Model { include } if include.is_empty())
+            );
+            assert!(
+                plain_model && self.untyped.locks.is_empty(),
+                "a bounded delete (`.limit(n).delete()`) cannot carry includes, a projection, or row locks"
+            );
+        }
+
         Delete::from_untyped(self.untyped.delete())
     }
 

@@ -37,6 +37,8 @@ fn simple_delete() -> Delete {
     Delete {
         from: Source::from(model()),
         filter: Filter::default(),
+        order_by: None,
+        limit: None,
         returning: None,
         condition: Condition::default(),
     }

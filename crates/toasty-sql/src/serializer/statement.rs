@@ -342,11 +342,23 @@ impl ToSql for &stmt::Delete {
             self.condition
         );
 
+        // A bounded delete reaches the serializer with `ORDER BY` / `LIMIT`
+        // only on backends with a native single-table delete limit (MySQL,
+        // MariaDB). Elsewhere the engine's legalization moved the bound into
+        // a primary-key subquery in the filter.
+        debug_assert!(
+            self.limit.is_some() || self.order_by.is_none(),
+            "DELETE ORDER BY without LIMIT; stmt={self:#?}"
+        );
+
         // Create a new expression scope to serialize the statement
         let mut f = f.scope(self);
         f.alias = true;
 
-        fmt!(&mut f, "DELETE FROM " self.from self.filter);
+        let order_by = self.order_by.as_ref().map(|order_by| (" ", order_by));
+        let limit = self.limit.as_ref().map(|limit| (" ", limit));
+
+        fmt!(&mut f, "DELETE FROM " self.from self.filter order_by limit);
     }
 }
 

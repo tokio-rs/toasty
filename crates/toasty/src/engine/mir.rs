@@ -4,6 +4,9 @@ pub(crate) use alias::Alias;
 mod r#const;
 pub(crate) use r#const::Const;
 
+mod count_rows;
+pub(crate) use count_rows::CountRows;
+
 mod delete_by_key;
 pub(crate) use delete_by_key::DeleteByKey;
 

@@ -213,6 +213,8 @@ impl stmt::Visit for Verify<'_, '_> {
     fn visit_stmt_delete(&mut self, i: &stmt::Delete) {
         stmt::visit::visit_stmt_delete(self, i);
 
+        self.verify_bounded_or_counted_delete(i);
+
         VerifyExpr {
             schema: self.schema,
             model: i.from.model_id_unwrap(),
@@ -301,6 +303,76 @@ impl Verify<'_, '_> {
     fn record(&mut self, err: Error) {
         if self.error.is_none() {
             *self.error = Some(err);
+        }
+    }
+
+    /// Reject bounded (`LIMIT`) and counted (`Returning::Count`) deletes that
+    /// the driver or the first-version contract cannot honor, before anything
+    /// is written. Shapes that only show up after lowering (cascading writes,
+    /// relation-traversing filters) are rejected by the planner.
+    fn verify_bounded_or_counted_delete(&mut self, i: &stmt::Delete) {
+        let bounded = i.is_bounded();
+        let counted = i.is_counted();
+
+        if !bounded && !counted {
+            return;
+        }
+
+        let driver = self.capability.driver_name;
+        let what = match (bounded, counted) {
+            (true, true) => "bounded, counted deletes",
+            (true, false) => "bounded deletes",
+            _ => "counted deletes",
+        };
+
+        if bounded && !self.capability.bounded_delete {
+            self.record(Error::unsupported_feature(format!(
+                "{driver} does not support bounded deletes (`.limit(n).delete()`)"
+            )));
+            return;
+        }
+
+        if counted && !self.capability.delete_count {
+            self.record(Error::unsupported_feature(format!(
+                "{driver} does not support counted deletes (`.delete().affected_count()`)"
+            )));
+            return;
+        }
+
+        if let stmt::Source::Model(model) = &i.from
+            && model.via.is_some()
+        {
+            self.record(Error::unsupported_feature(format!(
+                "{what} do not support deleting through a relation"
+            )));
+            return;
+        }
+
+        if i.condition.is_some() {
+            self.record(Error::unsupported_feature(format!(
+                "{what} do not support delete conditions"
+            )));
+            return;
+        }
+
+        match &i.limit {
+            None => {}
+            Some(stmt::Limit::Cursor(_)) => {
+                self.record(Error::unsupported_feature(
+                    "bounded deletes do not support cursor pagination",
+                ));
+            }
+            Some(stmt::Limit::Offset(limit_offset)) => {
+                if limit_offset.offset.is_some() {
+                    self.record(Error::unsupported_feature(
+                        "bounded deletes do not support an offset",
+                    ));
+                } else if !matches!(limit_offset.limit.as_i64_literal(), Some(n) if n >= 0) {
+                    self.record(Error::invalid_statement(
+                        "a bounded delete's limit must be a non-negative integer literal",
+                    ));
+                }
+            }
         }
     }
 

@@ -161,6 +161,8 @@ fn delete_stmt(with_where: bool, returning: Option<Returning>) -> stmt::Statemen
     Delete {
         from: Source::from(TableId(0)),
         filter,
+        order_by: None,
+        limit: None,
         returning,
         condition: stmt::Condition::default(),
     }
@@ -428,6 +430,76 @@ fn delete_with_where() {
         &schema,
         delete_stmt(true, None),
     ));
+}
+
+/// Build `DELETE FROM users WHERE id > 1 ORDER BY id DESC LIMIT 2`, the shape a
+/// bounded delete reaches the MySQL/MariaDB serializer in.
+fn bounded_delete_stmt() -> stmt::Statement {
+    Delete {
+        from: Source::from(TableId(0)),
+        filter: Filter::new(Expr::gt(col(0, 0), Expr::from(1i64))),
+        order_by: Some(stmt::OrderBy::from(stmt::OrderByExpr {
+            expr: col(0, 0),
+            order: Some(stmt::Direction::Desc),
+        })),
+        limit: Some(stmt::Limit::Offset(stmt::LimitOffset {
+            limit: Expr::from(2i64),
+            offset: None,
+        })),
+        returning: None,
+        condition: stmt::Condition::default(),
+    }
+    .into()
+}
+
+#[test]
+fn delete_bounded_native_limit() {
+    let schema = users_schema();
+    expect![
+        "DELETE FROM `users` AS tbl_0_0 WHERE tbl_0_0.`id` > 1 ORDER BY tbl_0_0.`id` DESC LIMIT 2;"
+    ]
+    .assert_eq(&render(Flavor::Mysql, &schema, bounded_delete_stmt()));
+    expect![
+        "DELETE FROM `users` AS tbl_0_0 WHERE tbl_0_0.`id` > 1 ORDER BY tbl_0_0.`id` DESC LIMIT 2;"
+    ]
+    .assert_eq(&render(Flavor::MariaDb, &schema, bounded_delete_stmt()));
+}
+
+/// The key-subquery form the engine legalizes a bounded delete into on
+/// backends without a native delete limit (PostgreSQL, SQLite).
+#[test]
+fn delete_bounded_key_subquery() {
+    let schema = users_schema();
+    let filter = Filter::new(Expr::gt(col(0, 0), Expr::from(1i64)));
+
+    let mut select = stmt::Select::new(Source::from(TableId(0)), filter.clone());
+    select.returning = Returning::Project(Expr::record([col(0, 0)]));
+    let mut keys = stmt::Query::new(select);
+    keys.order_by = Some(stmt::OrderBy::from(stmt::OrderByExpr {
+        expr: col(0, 0),
+        order: Some(stmt::Direction::Desc),
+    }));
+    keys.limit = Some(stmt::Limit::Offset(stmt::LimitOffset {
+        limit: Expr::from(2i64),
+        offset: None,
+    }));
+
+    let delete = || -> stmt::Statement {
+        Delete {
+            from: Source::from(TableId(0)),
+            filter: Filter::and(filter.clone(), Expr::in_subquery(col(0, 0), keys.clone())),
+            order_by: None,
+            limit: None,
+            returning: None,
+            condition: stmt::Condition::default(),
+        }
+        .into()
+    };
+
+    expect![[r#"DELETE FROM "users" AS tbl_0_0 WHERE tbl_0_0."id" > 1 AND tbl_0_0."id" IN (SELECT tbl_0_0."id" AS column1 FROM "users" AS tbl_0_0 WHERE tbl_0_0."id" > 1 ORDER BY tbl_0_0."id" DESC LIMIT 2);"#]]
+        .assert_eq(&render(Flavor::Postgresql, &schema, delete()));
+    expect![[r#"DELETE FROM "users" AS tbl_0_0 WHERE tbl_0_0."id" > 1 AND tbl_0_0."id" IN (SELECT tbl_0_0."id" AS column1 FROM "users" AS tbl_0_0 WHERE tbl_0_0."id" > 1 ORDER BY tbl_0_0."id" DESC LIMIT 2);"#]]
+        .assert_eq(&render(Flavor::Sqlite, &schema, delete()));
 }
 
 /// MySQL has no `RETURNING` clause for any DML statement, so the serializer

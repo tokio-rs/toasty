@@ -1193,6 +1193,14 @@ impl visit_mut::VisitMut for LowerStatement<'_, '_> {
 
         lower.visit_filter_mut(&mut stmt.filter);
 
+        if let Some(order_by) = &mut stmt.order_by {
+            lower.visit_order_by_mut(order_by);
+        }
+
+        if let Some(limit) = &mut stmt.limit {
+            lower.visit_limit_mut(limit);
+        }
+
         if let Some(expr) = &mut stmt.condition.expr {
             lower.visit_expr_mut(expr);
         }

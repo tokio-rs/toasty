@@ -50,6 +50,7 @@ impl Node {
             Operation::GetByKey(m) => &m.ty,
             Operation::QueryPk(m) => &m.ty,
             Operation::Repeat(m) => &m.ty,
+            Operation::CountRows(_) => &super::CountRows::TY,
             Operation::Scan(m) => &m.ty,
             Operation::UpdateByKey(m) => &m.ty,
             Operation::Upsert(m) => &m.ty,

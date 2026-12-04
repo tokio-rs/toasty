@@ -450,7 +450,7 @@ impl Statement {
                 UpdateTarget::Model(_) => true,
                 _ => false,
             },
-            Statement::Delete(d) => d.selection().single,
+            Statement::Delete(d) => d.is_counted(),
         }
     }
 
