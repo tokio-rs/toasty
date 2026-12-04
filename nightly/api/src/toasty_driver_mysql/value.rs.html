@@ -59,7 +59,7 @@
 <a href=#59 id=59 data-nosnippet>59</a>            </span>stmt::Type::Timestamp =&gt; map_datetime(decode_datetime(row, i)<span class="question-mark">?</span>, |value| {
 <a href=#60 id=60 data-nosnippet>60</a>                CoreValue::Timestamp(
 <a href=#61 id=61 data-nosnippet>61</a>                    value
-<a href=#62 id=62 data-nosnippet>62</a>                        .to_zoned(jiff::tz::TimeZone::UTC)
+<a href=#62 id=62 data-nosnippet>62</a>                        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
 <a href=#63 id=63 data-nosnippet>63</a>                        .expect(<span class="string">"MySQL DATETIME is outside jiff's range"</span>)
 <a href=#64 id=64 data-nosnippet>64</a>                        .into(),
 <a href=#65 id=65 data-nosnippet>65</a>                )
@@ -150,7 +150,7 @@
 <a href=#150 id=150 data-nosnippet>150</a>            </span>CoreValue::BigDecimal(value) =&gt; <span class="macro">add!</span>(value.to_string()),
 <a href=#151 id=151 data-nosnippet>151</a>            <span class="attr">#[cfg(feature = <span class="string">"jiff"</span>)]
 <a href=#152 id=152 data-nosnippet>152</a>            </span>CoreValue::Timestamp(value) =&gt; <span class="macro">add!</span>(jiff_datetime_to_time(
-<a href=#153 id=153 data-nosnippet>153</a>                value.to_zoned(jiff::tz::TimeZone::UTC).datetime()
+<a href=#153 id=153 data-nosnippet>153</a>                value.to_zoned_datetime(jiff::tz::TimeZone::UTC).datetime()
 <a href=#154 id=154 data-nosnippet>154</a>            )<span class="question-mark">?</span>),
 <a href=#155 id=155 data-nosnippet>155</a>            <span class="attr">#[cfg(feature = <span class="string">"jiff"</span>)]
 <a href=#156 id=156 data-nosnippet>156</a>            </span>CoreValue::Date(value) =&gt; <span class="macro">add!</span>(jiff_date_to_time(value)<span class="question-mark">?</span>),

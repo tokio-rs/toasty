@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-24269aea.js";
+            window.path_to_searchindex_js = "searchindex-842c9e44.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-bc94c3fa.js"></script>
@@ -416,7 +416,7 @@ to <code>NOT NULL</code> columns. The <code>#[key]</code> attribute marks the pr
 <tr><td><code>rust_decimal</code></td><td><code>rust_decimal::Decimal</code></td><td>Decimal</td></tr>
 <tr><td><code>bigdecimal</code></td><td><code>bigdecimal::BigDecimal</code></td><td>Decimal</td></tr>
 <tr><td><code>jiff</code></td><td><code>jiff::Timestamp</code></td><td>Timestamp</td></tr>
-<tr><td><code>jiff</code></td><td><code>jiff::Zoned</code></td><td>Text (ISO 8601 with an RFC 9557 zone annotation)</td></tr>
+<tr><td><code>jiff</code></td><td><code>jiff::ZonedDateTime</code></td><td>Text (ISO 8601 with an RFC 9557 zone annotation)</td></tr>
 <tr><td><code>jiff</code></td><td><code>jiff::civil::Date</code></td><td>Date</td></tr>
 <tr><td><code>jiff</code></td><td><code>jiff::civil::Time</code></td><td>Time</td></tr>
 <tr><td><code>jiff</code></td><td><code>jiff::civil::DateTime</code></td><td>DateTime</td></tr>
@@ -3287,7 +3287,7 @@ fields:</p>
 </thead>
 <tbody>
 <tr><td><code>jiff::Timestamp</code></td><td>An instant in time (UTC)</td></tr>
-<tr><td><code>jiff::Zoned</code></td><td>An instant in time together with its time zone</td></tr>
+<tr><td><code>jiff::ZonedDateTime</code></td><td>An instant in time together with its time zone</td></tr>
 <tr><td><code>jiff::civil::Date</code></td><td>A date without time</td></tr>
 <tr><td><code>jiff::civil::Time</code></td><td>A time of day without date</td></tr>
 <tr><td><code>jiff::civil::DateTime</code></td><td>A date and time without timezone</td></tr>
@@ -4019,7 +4019,7 @@ compare the same values that reads reconstruct.</p>
 <li>Tuple structs are rejected because their fields have no names for
 document keys.</li>
 <li>Relations cannot appear inside a document.</li>
-<li><code>jiff::Zoned</code> is rejected because its IANA time-zone annotation does
+<li><code>jiff::ZonedDateTime</code> is rejected because its IANA time-zone annotation does
 not have a supported document representation. A <code>jiff::tz::TimeZone</code>
 leaf is supported: it stores as plain text and needs no cast back to
 a temporal type.</li>
@@ -9227,7 +9227,7 @@ instant in time; it stores in <code>TIMESTAMPTZ</code> and round-trips as UTC.
 <code>civil::DateTime</code> is a wall-clock value with no zone; it stores in
 <code>TIMESTAMP</code> (without time zone). Pick the one that matches the
 semantics you want.</p>
-<p><strong><code>jiff::Zoned</code> and <code>bigdecimal::BigDecimal</code> store as <code>TEXT</code>.</strong>
+<p><strong><code>jiff::ZonedDateTime</code> and <code>bigdecimal::BigDecimal</code> store as <code>TEXT</code>.</strong>
 PostgreSQL’s <code>TIMESTAMPTZ</code> does not carry an IANA zone name (only an
 instant), so a true zoned value round-trips through text. Likewise
 <code>bigdecimal::BigDecimal</code> does not yet ride PostgreSQL’s <code>NUMERIC</code> wire
@@ -9438,7 +9438,7 @@ column.</strong> Toasty serializes the list to a JSON array at bind time and
 parses it back on read. Array predicates (<code>contains</code>, <code>is_superset</code>,
 <code>intersects</code>, <code>len</code>, <code>is_empty</code>) lower to MySQL’s <code>JSON_CONTAINS</code>,
 <code>JSON_LENGTH</code>, and related functions.</p>
-<p><strong><code>jiff::Zoned</code> stores as <code>TEXT</code>.</strong> MySQL has no column type that
+<p><strong><code>jiff::ZonedDateTime</code> stores as <code>TEXT</code>.</strong> MySQL has no column type that
 carries an IANA zone name alongside an instant, so zoned values
 round-trip through text.</p>
 <p><strong>Network addresses use bounded text columns.</strong> MySQL has no native
@@ -9673,7 +9673,7 @@ underlying SQLite storage class.</p>
 <tr><td><code>rust_decimal::Decimal</code> <em>(feature)</em></td><td><code>TEXT</code></td></tr>
 <tr><td><code>bigdecimal::BigDecimal</code> <em>(feature)</em></td><td><code>TEXT</code></td></tr>
 <tr><td><code>jiff::Timestamp</code> <em>(feature)</em></td><td><code>TEXT</code> (ISO 8601)</td></tr>
-<tr><td><code>jiff::Zoned</code> <em>(feature)</em></td><td><code>TEXT</code> (ISO 8601)</td></tr>
+<tr><td><code>jiff::ZonedDateTime</code> <em>(feature)</em></td><td><code>TEXT</code> (ISO 8601)</td></tr>
 <tr><td><code>jiff::civil::Date</code> <em>(feature)</em></td><td><code>TEXT</code> (ISO 8601)</td></tr>
 <tr><td><code>jiff::civil::Time</code> <em>(feature)</em></td><td><code>TEXT</code> (ISO 8601)</td></tr>
 <tr><td><code>jiff::civil::DateTime</code> <em>(feature)</em></td><td><code>TEXT</code> (ISO 8601)</td></tr>

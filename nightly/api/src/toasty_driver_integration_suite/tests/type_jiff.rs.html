@@ -81,7 +81,7 @@
 <a href=#81 id=81 data-nosnippet>81</a>
 <a href=#82 id=82 data-nosnippet>82</a><span class="attr">#[driver_test]
 <a href=#83 id=83 data-nosnippet>83</a></span><span class="kw">pub async fn </span>ty_zoned(test: <span class="kw-2">&amp;mut </span>Test) -&gt; <span class="prelude-ty">Result</span>&lt;(), BoxError&gt; {
-<a href=#84 id=84 data-nosnippet>84</a>    <span class="kw">use </span>jiff::Zoned;
+<a href=#84 id=84 data-nosnippet>84</a>    <span class="kw">use </span>jiff::ZonedDateTime;
 <a href=#85 id=85 data-nosnippet>85</a>
 <a href=#86 id=86 data-nosnippet>86</a>    <span class="attr">#[derive(Debug, toasty::Model)]
 <a href=#87 id=87 data-nosnippet>87</a>    #[allow(dead_code)]
@@ -89,17 +89,17 @@
 <a href=#89 id=89 data-nosnippet>89</a>        <span class="attr">#[key]
 <a href=#90 id=90 data-nosnippet>90</a>        #[auto]
 <a href=#91 id=91 data-nosnippet>91</a>        </span>id: uuid::Uuid,
-<a href=#92 id=92 data-nosnippet>92</a>        val: Zoned,
+<a href=#92 id=92 data-nosnippet>92</a>        val: ZonedDateTime,
 <a href=#93 id=93 data-nosnippet>93</a>    }
 <a href=#94 id=94 data-nosnippet>94</a>
 <a href=#95 id=95 data-nosnippet>95</a>    <span class="kw">let </span><span class="kw-2">mut </span>db = test.setup_db(<span class="macro">models!</span>(Item)).<span class="kw">await</span>;
 <a href=#96 id=96 data-nosnippet>96</a>
 <a href=#97 id=97 data-nosnippet>97</a>    <span class="kw">let </span>test_values = <span class="macro">vec!</span>[
-<a href=#98 id=98 data-nosnippet>98</a>        <span class="string">"2000-01-01T00:00:00+00:00[UTC]"</span>.parse::&lt;Zoned&gt;()<span class="question-mark">?</span>,
-<a href=#99 id=99 data-nosnippet>99</a>        <span class="string">"2021-06-15T14:30:00-04:00[America/New_York]"</span>.parse::&lt;Zoned&gt;()<span class="question-mark">?</span>,
-<a href=#100 id=100 data-nosnippet>100</a>        <span class="string">"2025-12-31T23:59:59+09:00[Asia/Tokyo]"</span>.parse::&lt;Zoned&gt;()<span class="question-mark">?</span>,
-<a href=#101 id=101 data-nosnippet>101</a>        <span class="string">"1970-01-01T00:00:00+00:00[UTC]"</span>.parse::&lt;Zoned&gt;()<span class="question-mark">?</span>,
-<a href=#102 id=102 data-nosnippet>102</a>        <span class="string">"2024-11-03T01:30:00-04:00[America/New_York]"</span>.parse::&lt;Zoned&gt;()<span class="question-mark">?</span>, <span class="comment">// Before DST fall-back
+<a href=#98 id=98 data-nosnippet>98</a>        <span class="string">"2000-01-01T00:00:00+00:00[UTC]"</span>.parse::&lt;ZonedDateTime&gt;()<span class="question-mark">?</span>,
+<a href=#99 id=99 data-nosnippet>99</a>        <span class="string">"2021-06-15T14:30:00-04:00[America/New_York]"</span>.parse::&lt;ZonedDateTime&gt;()<span class="question-mark">?</span>,
+<a href=#100 id=100 data-nosnippet>100</a>        <span class="string">"2025-12-31T23:59:59+09:00[Asia/Tokyo]"</span>.parse::&lt;ZonedDateTime&gt;()<span class="question-mark">?</span>,
+<a href=#101 id=101 data-nosnippet>101</a>        <span class="string">"1970-01-01T00:00:00+00:00[UTC]"</span>.parse::&lt;ZonedDateTime&gt;()<span class="question-mark">?</span>,
+<a href=#102 id=102 data-nosnippet>102</a>        <span class="string">"2024-11-03T01:30:00-04:00[America/New_York]"</span>.parse::&lt;ZonedDateTime&gt;()<span class="question-mark">?</span>, <span class="comment">// Before DST fall-back
 <a href=#103 id=103 data-nosnippet>103</a>    </span>];
 <a href=#104 id=104 data-nosnippet>104</a>
 <a href=#105 id=105 data-nosnippet>105</a>    <span class="kw">for </span>val <span class="kw">in </span><span class="kw-2">&amp;</span>test_values {

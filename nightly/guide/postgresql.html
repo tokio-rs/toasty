@@ -35,7 +35,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-24269aea.js";
+            window.path_to_searchindex_js = "searchindex-842c9e44.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-bc94c3fa.js"></script>
@@ -292,7 +292,7 @@ instant in time; it stores in <code>TIMESTAMPTZ</code> and round-trips as UTC.
 <code>civil::DateTime</code> is a wall-clock value with no zone; it stores in
 <code>TIMESTAMP</code> (without time zone). Pick the one that matches the
 semantics you want.</p>
-<p><strong><code>jiff::Zoned</code> and <code>bigdecimal::BigDecimal</code> store as <code>TEXT</code>.</strong>
+<p><strong><code>jiff::ZonedDateTime</code> and <code>bigdecimal::BigDecimal</code> store as <code>TEXT</code>.</strong>
 PostgreSQL’s <code>TIMESTAMPTZ</code> does not carry an IANA zone name (only an
 instant), so a true zoned value round-trips through text. Likewise
 <code>bigdecimal::BigDecimal</code> does not yet ride PostgreSQL’s <code>NUMERIC</code> wire
