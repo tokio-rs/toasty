@@ -13,7 +13,7 @@ struct ExternalStatementTypes {
     created_at: toasty::stmt::Timestamp,
     #[auto]
     updated_at: toasty::stmt::Timestamp,
-    zoned: toasty::stmt::Zoned,
+    zoned: toasty::stmt::ZonedDateTime,
     date: toasty::stmt::Date,
     time: toasty::stmt::Time,
     date_time: toasty::stmt::DateTime,

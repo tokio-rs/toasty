@@ -391,7 +391,7 @@ impl_scalar!(bigdecimal::BigDecimal);
 #[cfg(feature = "jiff")]
 impl_scalar!(
     jiff::Timestamp,
-    jiff::Zoned,
+    jiff::ZonedDateTime,
     jiff::civil::Date,
     jiff::civil::Time,
     jiff::civil::DateTime,

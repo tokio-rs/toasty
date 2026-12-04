@@ -131,7 +131,7 @@ instant in time; it stores in `TIMESTAMPTZ` and round-trips as UTC.
 `TIMESTAMP` (without time zone). Pick the one that matches the
 semantics you want.
 
-**`jiff::Zoned` and `bigdecimal::BigDecimal` store as `TEXT`.**
+**`jiff::ZonedDateTime` and `bigdecimal::BigDecimal` store as `TEXT`.**
 PostgreSQL's `TIMESTAMPTZ` does not carry an IANA zone name (only an
 instant), so a true zoned value round-trips through text. Likewise
 `bigdecimal::BigDecimal` does not yet ride PostgreSQL's `NUMERIC` wire

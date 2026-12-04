@@ -110,9 +110,9 @@ pub enum Value {
     Timestamp(jiff::Timestamp),
 
     /// A time zone aware instant in time.
-    /// See [`jiff::Zoned`]
+    /// See [`jiff::ZonedDateTime`]
     #[cfg(feature = "jiff")]
-    Zoned(jiff::Zoned),
+    Zoned(jiff::ZonedDateTime),
 
     /// A representation of a civil date in the Gregorian calendar.
     /// See [`jiff::civil::Date`].

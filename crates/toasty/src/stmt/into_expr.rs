@@ -95,7 +95,7 @@ impl_into_expr_for_copy! {
 #[cfg(feature = "jiff")]
 impl_into_expr_for_copy! {
     Timestamp(jiff::Timestamp);
-    Zoned(jiff::Zoned);
+    Zoned(jiff::ZonedDateTime);
     Date(jiff::civil::Date);
     Time(jiff::civil::Time);
     DateTime(jiff::civil::DateTime);

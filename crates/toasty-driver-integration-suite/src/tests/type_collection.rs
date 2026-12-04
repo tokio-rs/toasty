@@ -42,7 +42,7 @@ pub async fn vec_zoned_create_get(t: &mut Test) -> Result<(), BoxError> {
         #[key]
         #[auto]
         id: uuid::Uuid,
-        values: Vec<jiff::Zoned>,
+        values: Vec<jiff::ZonedDateTime>,
     }
 
     let mut db = t.setup_db(models!(Item)).await;

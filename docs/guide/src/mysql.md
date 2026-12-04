@@ -139,7 +139,7 @@ parses it back on read. Array predicates (`contains`, `is_superset`,
 `intersects`, `len`, `is_empty`) lower to MySQL's `JSON_CONTAINS`,
 `JSON_LENGTH`, and related functions.
 
-**`jiff::Zoned` stores as `TEXT`.** MySQL has no column type that
+**`jiff::ZonedDateTime` stores as `TEXT`.** MySQL has no column type that
 carries an IANA zone name alongside an instant, so zoned values
 round-trip through text.
 

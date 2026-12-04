@@ -81,7 +81,7 @@ pub async fn ty_timestamp(test: &mut Test) -> Result<(), BoxError> {
 
 #[driver_test]
 pub async fn ty_zoned(test: &mut Test) -> Result<(), BoxError> {
-    use jiff::Zoned;
+    use jiff::ZonedDateTime;
 
     #[derive(Debug, toasty::Model)]
     #[allow(dead_code)]
@@ -89,17 +89,17 @@ pub async fn ty_zoned(test: &mut Test) -> Result<(), BoxError> {
         #[key]
         #[auto]
         id: uuid::Uuid,
-        val: Zoned,
+        val: ZonedDateTime,
     }
 
     let mut db = test.setup_db(models!(Item)).await;
 
     let test_values = vec![
-        "2000-01-01T00:00:00+00:00[UTC]".parse::<Zoned>()?,
-        "2021-06-15T14:30:00-04:00[America/New_York]".parse::<Zoned>()?,
-        "2025-12-31T23:59:59+09:00[Asia/Tokyo]".parse::<Zoned>()?,
-        "1970-01-01T00:00:00+00:00[UTC]".parse::<Zoned>()?,
-        "2024-11-03T01:30:00-04:00[America/New_York]".parse::<Zoned>()?, // Before DST fall-back
+        "2000-01-01T00:00:00+00:00[UTC]".parse::<ZonedDateTime>()?,
+        "2021-06-15T14:30:00-04:00[America/New_York]".parse::<ZonedDateTime>()?,
+        "2025-12-31T23:59:59+09:00[Asia/Tokyo]".parse::<ZonedDateTime>()?,
+        "1970-01-01T00:00:00+00:00[UTC]".parse::<ZonedDateTime>()?,
+        "2024-11-03T01:30:00-04:00[America/New_York]".parse::<ZonedDateTime>()?, // Before DST fall-back
     ];
 
     for val in &test_values {
