@@ -59,7 +59,7 @@ impl Value {
             stmt::Type::Timestamp => map_datetime(decode_datetime(row, i)?, |value| {
                 CoreValue::Timestamp(
                     value
-                        .to_zoned(jiff::tz::TimeZone::UTC)
+                        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
                         .expect("MySQL DATETIME is outside jiff's range")
                         .into(),
                 )
@@ -150,7 +150,7 @@ impl Value {
             CoreValue::BigDecimal(value) => add!(value.to_string()),
             #[cfg(feature = "jiff")]
             CoreValue::Timestamp(value) => add!(jiff_datetime_to_time(
-                value.to_zoned(jiff::tz::TimeZone::UTC).datetime()
+                value.to_zoned_datetime(jiff::tz::TimeZone::UTC).datetime()
             )?),
             #[cfg(feature = "jiff")]
             CoreValue::Date(value) => add!(jiff_date_to_time(value)?),

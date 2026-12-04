@@ -1156,7 +1156,7 @@ pub async fn struct_embed_zoned_document_rejected(t: &mut Test) -> Result<(), Bo
     #[derive(Clone, Debug, PartialEq, toasty::Embed)]
     struct Event {
         name: String,
-        when: jiff::Zoned,
+        when: jiff::ZonedDateTime,
     }
 
     #[derive(Debug, toasty::Model)]

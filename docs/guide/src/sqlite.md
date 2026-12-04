@@ -146,7 +146,7 @@ underlying SQLite storage class.
 | `rust_decimal::Decimal` *(feature)* | `TEXT` |
 | `bigdecimal::BigDecimal` *(feature)* | `TEXT` |
 | `jiff::Timestamp` *(feature)* | `TEXT` (ISO 8601) |
-| `jiff::Zoned` *(feature)* | `TEXT` (ISO 8601) |
+| `jiff::ZonedDateTime` *(feature)* | `TEXT` (ISO 8601) |
 | `jiff::civil::Date` *(feature)* | `TEXT` (ISO 8601) |
 | `jiff::civil::Time` *(feature)* | `TEXT` (ISO 8601) |
 | `jiff::civil::DateTime` *(feature)* | `TEXT` (ISO 8601) |

@@ -8,8 +8,8 @@ fn timestamp() -> jiff::Timestamp {
     jiff::Timestamp::from_second(1_609_459_200).unwrap() // 2021-01-01 00:00:00 UTC
 }
 
-fn zoned() -> jiff::Zoned {
-    timestamp().to_zoned(TimeZone::UTC)
+fn zoned() -> jiff::ZonedDateTime {
+    timestamp().to_zoned_datetime(TimeZone::UTC)
 }
 
 fn date() -> jiff::civil::Date {
@@ -121,7 +121,7 @@ fn timestamp_to_zoned() {
     let result = Type::Zoned.cast_jiff(&value).unwrap();
     match result.unwrap() {
         Value::Zoned(z) => {
-            let expected = timestamp().to_zoned(TimeZone::UTC);
+            let expected = timestamp().to_zoned_datetime(TimeZone::UTC);
             assert_eq!(z.timestamp(), expected.timestamp());
         }
         _ => panic!("Expected Zoned value"),
@@ -149,7 +149,8 @@ fn timestamp_to_datetime() {
     let result = Type::DateTime.cast_jiff(&value).unwrap();
     match result.unwrap() {
         Value::DateTime(dt) => {
-            let expected: jiff::civil::DateTime = timestamp().to_zoned(TimeZone::UTC).into();
+            let expected: jiff::civil::DateTime =
+                timestamp().to_zoned_datetime(TimeZone::UTC).into();
             assert_eq!(dt, expected);
         }
         _ => panic!("Expected DateTime value"),

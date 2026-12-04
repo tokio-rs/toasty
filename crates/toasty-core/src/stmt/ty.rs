@@ -153,7 +153,7 @@ pub enum Type {
     Timestamp,
 
     /// A time zone aware instant in time.
-    /// See [`jiff::Zoned`]
+    /// See [`jiff::ZonedDateTime`]
     #[cfg(feature = "jiff")]
     Zoned,
 

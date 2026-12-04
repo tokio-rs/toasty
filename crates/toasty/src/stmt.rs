@@ -82,7 +82,7 @@ pub use toasty_core::stmt::BigDecimal;
 #[cfg(feature = "rust_decimal")]
 pub use toasty_core::stmt::Decimal;
 #[cfg(feature = "jiff")]
-pub use toasty_core::stmt::{Date, DateTime, Time, Timestamp, Zoned};
+pub use toasty_core::stmt::{Date, DateTime, Time, Timestamp, ZonedDateTime};
 #[cfg(feature = "net")]
 pub use toasty_core::stmt::{IpCidr, IpInet, MacAddr6, MacAddr8};
 pub use toasty_core::stmt::{OrderBy, OrderByExpr, Projection, Type, Uuid, Value};

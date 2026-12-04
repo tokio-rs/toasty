@@ -181,7 +181,7 @@ Current restrictions:
 - Tuple structs are rejected because their fields have no names for
   document keys.
 - Relations cannot appear inside a document.
-- `jiff::Zoned` is rejected because its IANA time-zone annotation does
+- `jiff::ZonedDateTime` is rejected because its IANA time-zone annotation does
   not have a supported document representation. A `jiff::tz::TimeZone`
   leaf is supported: it stores as plain text and needs no cast back to
   a temporal type.

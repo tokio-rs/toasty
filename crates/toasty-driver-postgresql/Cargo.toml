@@ -24,7 +24,7 @@ tls = [
 ]
 rust_decimal = ["dep:rust_decimal", "toasty-core/rust_decimal", "toasty-sql/rust_decimal"]
 bigdecimal = ["dep:bigdecimal", "toasty-core/bigdecimal", "toasty-sql/bigdecimal"]
-jiff = ["dep:jiff", "toasty-core/jiff", "toasty-sql/jiff", "postgres-types/with-jiff-0_2"]
+jiff = ["dep:jiff", "toasty-core/jiff", "toasty-sql/jiff", "postgres-types/with-jiff-1"]
 net = ["toasty-core/net", "toasty-sql/net"]
 
 [dependencies]

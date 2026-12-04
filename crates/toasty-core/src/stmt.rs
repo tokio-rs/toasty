@@ -290,7 +290,7 @@ pub use bigdecimal::BigDecimal;
 pub use cidr::{IpCidr, IpInet};
 #[cfg(feature = "jiff")]
 pub use jiff::{
-    Timestamp, Zoned,
+    Timestamp, ZonedDateTime,
     civil::{Date, DateTime, Time},
 };
 #[cfg(feature = "net")]

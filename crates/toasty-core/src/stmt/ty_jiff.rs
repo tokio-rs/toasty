@@ -80,16 +80,18 @@ impl Type {
             (Value::DateTime(value), Type::String) => Value::String(format!("{value:.9}")),
 
             // UTC <-> Zoned
-            (Value::Timestamp(value), Type::Zoned) => Value::Zoned(value.to_zoned(TimeZone::UTC)),
+            (Value::Timestamp(value), Type::Zoned) => {
+                Value::Zoned(value.to_zoned_datetime(TimeZone::UTC))
+            }
             (Value::Zoned(value), Type::Timestamp) => Value::Timestamp(value.into()),
 
             // UTC <-> Civil
             (Value::Timestamp(value), Type::DateTime) => {
-                Value::DateTime(value.to_zoned(TimeZone::UTC).into())
+                Value::DateTime(value.to_zoned_datetime(TimeZone::UTC).into())
             }
             (Value::DateTime(value), Type::Timestamp) => Value::Timestamp(
                 value
-                    .to_zoned(TimeZone::UTC)
+                    .to_zoned_datetime(TimeZone::UTC)
                     .expect("value was too close to minimum or maximum DateTime")
                     .into(),
             ),
@@ -98,7 +100,7 @@ impl Type {
             (Value::Zoned(value), Type::DateTime) => Value::DateTime(value.into()),
             (Value::DateTime(value), Type::Zoned) => Value::Zoned(
                 value
-                    .to_zoned(TimeZone::UTC)
+                    .to_zoned_datetime(TimeZone::UTC)
                     .expect("value was too close to minimum or maximum DateTime"),
             ),
 
