@@ -46,6 +46,9 @@ no limit, not single, no locks).</p>
 source. The query must have a <code>SELECT</code> body with a model source.</p>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.delete" class="method"><h4 class="code-header">pub fn <a href="#method.delete" class="fn">delete</a>(self) -&gt; <a class="struct" href="struct.Delete.html" title="struct toasty_sql::stmt::Delete">Delete</a></h4></section></summary><div class="docblock"><p>Converts this query into a <a href="struct.Delete.html" title="struct toasty_sql::stmt::Delete"><code>Delete</code></a> statement. The query body must
 be a <code>SELECT</code>.</p>
+<p>The query’s <code>LIMIT</code> carries over and bounds the delete. Its <code>ORDER BY</code>
+carries over only alongside a <code>LIMIT</code>, where it chooses which rows are
+removed.</p>
 </div></details><details class="toggle method-toggle" open><summary><section id="method.add_filter" class="method"><h4 class="code-header">pub fn <a href="#method.add_filter" class="fn">add_filter</a>(&amp;mut self, filter: impl <a class="trait" href="https://doc.rust-lang.org/1.98.1/core/convert/trait.Into.html" title="trait core::convert::Into">Into</a>&lt;<a class="struct" href="struct.Filter.html" title="struct toasty_sql::stmt::Filter">Filter</a>&gt;)</h4></section></summary><div class="docblock"><p>Adds a filter to this query’s <code>SELECT</code> body.</p>
 <h5 id="panics-2"><a class="doc-anchor" href="#panics-2">§</a>Panics</h5>
 <p>Panics if the query body is not a <code>SELECT</code>.</p>

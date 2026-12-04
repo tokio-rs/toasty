@@ -326,349 +326,371 @@
 <a href=#326 id=326 data-nosnippet>326</a>    ///
 <a href=#327 id=327 data-nosnippet>327</a>    /// The returned `Delete&lt;()&gt;` does not return the removed records.
 <a href=#328 id=328 data-nosnippet>328</a>    ///
-<a href=#329 id=329 data-nosnippet>329</a>    /// # Examples
-<a href=#330 id=330 data-nosnippet>330</a>    ///
-<a href=#331 id=331 data-nosnippet>331</a>    /// ```
-<a href=#332 id=332 data-nosnippet>332</a>    /// # #[derive(Debug, toasty::Model)]
-<a href=#333 id=333 data-nosnippet>333</a>    /// # struct User {
-<a href=#334 id=334 data-nosnippet>334</a>    /// #     #[key]
-<a href=#335 id=335 data-nosnippet>335</a>    /// #     id: i64,
-<a href=#336 id=336 data-nosnippet>336</a>    /// #     name: String,
-<a href=#337 id=337 data-nosnippet>337</a>    /// # }
-<a href=#338 id=338 data-nosnippet>338</a>    /// use toasty::stmt::{List, Query};
-<a href=#339 id=339 data-nosnippet>339</a>    ///
-<a href=#340 id=340 data-nosnippet>340</a>    /// let delete = Query::&lt;List&lt;User&gt;&gt;::all().filter(User::fields().name().eq("Alice"))
-<a href=#341 id=341 data-nosnippet>341</a>    ///     .delete();
-<a href=#342 id=342 data-nosnippet>342</a>    /// ```
-<a href=#343 id=343 data-nosnippet>343</a>    </span><span class="kw">pub fn </span>delete(<span class="self">self</span>) -&gt; Delete&lt;()&gt; {
-<a href=#344 id=344 data-nosnippet>344</a>        Delete::from_untyped(<span class="self">self</span>.untyped.delete())
-<a href=#345 id=345 data-nosnippet>345</a>    }
-<a href=#346 id=346 data-nosnippet>346</a>
-<a href=#347 id=347 data-nosnippet>347</a>    <span class="doccomment">/// Widen a single-row query back into a list query.
-<a href=#348 id=348 data-nosnippet>348</a>    ///
-<a href=#349 id=349 data-nosnippet>349</a>    /// This is the inverse of [`first`](Query::first) or [`one`](Query::one).
-<a href=#350 id=350 data-nosnippet>350</a>    /// Panics if the query is not currently in single-row mode.
-<a href=#351 id=351 data-nosnippet>351</a>    ///
-<a href=#352 id=352 data-nosnippet>352</a>    /// # Panics
-<a href=#353 id=353 data-nosnippet>353</a>    ///
-<a href=#354 id=354 data-nosnippet>354</a>    /// Panics if this query is not a single-row query.
-<a href=#355 id=355 data-nosnippet>355</a>    ///
-<a href=#356 id=356 data-nosnippet>356</a>    /// # Examples
-<a href=#357 id=357 data-nosnippet>357</a>    ///
-<a href=#358 id=358 data-nosnippet>358</a>    /// ```
-<a href=#359 id=359 data-nosnippet>359</a>    /// # #[derive(Debug, toasty::Model)]
-<a href=#360 id=360 data-nosnippet>360</a>    /// # struct User {
-<a href=#361 id=361 data-nosnippet>361</a>    /// #     #[key]
-<a href=#362 id=362 data-nosnippet>362</a>    /// #     id: i64,
-<a href=#363 id=363 data-nosnippet>363</a>    /// #     name: String,
-<a href=#364 id=364 data-nosnippet>364</a>    /// # }
-<a href=#365 id=365 data-nosnippet>365</a>    /// use toasty::stmt::{List, Query};
-<a href=#366 id=366 data-nosnippet>366</a>    ///
-<a href=#367 id=367 data-nosnippet>367</a>    /// let q: Query&lt;User&gt; = Query::&lt;List&lt;User&gt;&gt;::all().one();
-<a href=#368 id=368 data-nosnippet>368</a>    /// let _list_q: Query&lt;List&lt;User&gt;&gt; = q.to_list();
-<a href=#369 id=369 data-nosnippet>369</a>    /// ```
-<a href=#370 id=370 data-nosnippet>370</a>    </span><span class="kw">pub fn </span>to_list(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; Query&lt;List&lt;T&gt;&gt; {
-<a href=#371 id=371 data-nosnippet>371</a>        <span class="macro">assert!</span>(<span class="self">self</span>.untyped.single, <span class="string">"not a single query"</span>);
-<a href=#372 id=372 data-nosnippet>372</a>        <span class="self">self</span>.untyped.single = <span class="bool-val">false</span>;
-<a href=#373 id=373 data-nosnippet>373</a>
-<a href=#374 id=374 data-nosnippet>374</a>        Query {
-<a href=#375 id=375 data-nosnippet>375</a>            untyped: <span class="self">self</span>.untyped,
-<a href=#376 id=376 data-nosnippet>376</a>            _p: PhantomData,
-<a href=#377 id=377 data-nosnippet>377</a>        }
-<a href=#378 id=378 data-nosnippet>378</a>    }
-<a href=#379 id=379 data-nosnippet>379</a>}
-<a href=#380 id=380 data-nosnippet>380</a>
-<a href=#381 id=381 data-nosnippet>381</a><span class="kw">impl</span>&lt;T&gt; Query&lt;List&lt;T&gt;&gt; {
-<a href=#382 id=382 data-nosnippet>382</a>    <span class="doccomment">/// Narrow this list query to return at most one record, wrapped in
-<a href=#383 id=383 data-nosnippet>383</a>    /// `Option`.
-<a href=#384 id=384 data-nosnippet>384</a>    ///
-<a href=#385 id=385 data-nosnippet>385</a>    /// The resulting `Query&lt;Option&lt;T&gt;&gt;` returns `Some(record)` if at least one
-<a href=#386 id=386 data-nosnippet>386</a>    /// row matches, or `None` if no rows match.
-<a href=#387 id=387 data-nosnippet>387</a>    ///
-<a href=#388 id=388 data-nosnippet>388</a>    /// This applies `LIMIT 1` to the database query. Toasty may then filter
-<a href=#389 id=389 data-nosnippet>389</a>    /// the returned row, so `None` does not always mean that no rows in the
-<a href=#390 id=390 data-nosnippet>390</a>    /// table match the filter expression.
-<a href=#391 id=391 data-nosnippet>391</a>    ///
-<a href=#392 id=392 data-nosnippet>392</a>    /// # Examples
-<a href=#393 id=393 data-nosnippet>393</a>    ///
-<a href=#394 id=394 data-nosnippet>394</a>    /// ```
-<a href=#395 id=395 data-nosnippet>395</a>    /// # #[derive(Debug, toasty::Model)]
-<a href=#396 id=396 data-nosnippet>396</a>    /// # struct User {
-<a href=#397 id=397 data-nosnippet>397</a>    /// #     #[key]
-<a href=#398 id=398 data-nosnippet>398</a>    /// #     id: i64,
-<a href=#399 id=399 data-nosnippet>399</a>    /// #     name: String,
-<a href=#400 id=400 data-nosnippet>400</a>    /// # }
-<a href=#401 id=401 data-nosnippet>401</a>    /// use toasty::stmt::{List, Query};
-<a href=#402 id=402 data-nosnippet>402</a>    ///
-<a href=#403 id=403 data-nosnippet>403</a>    /// let q: Query&lt;Option&lt;User&gt;&gt; = Query::&lt;List&lt;User&gt;&gt;::all().first();
-<a href=#404 id=404 data-nosnippet>404</a>    /// ```
-<a href=#405 id=405 data-nosnippet>405</a>    </span><span class="kw">pub fn </span>first(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; Query&lt;<span class="prelude-ty">Option</span>&lt;T&gt;&gt; {
-<a href=#406 id=406 data-nosnippet>406</a>        set_first(<span class="kw-2">&amp;mut </span><span class="self">self</span>.untyped);
-<a href=#407 id=407 data-nosnippet>407</a>
-<a href=#408 id=408 data-nosnippet>408</a>        Query {
-<a href=#409 id=409 data-nosnippet>409</a>            untyped: <span class="self">self</span>.untyped,
-<a href=#410 id=410 data-nosnippet>410</a>            _p: PhantomData,
-<a href=#411 id=411 data-nosnippet>411</a>        }
-<a href=#412 id=412 data-nosnippet>412</a>    }
-<a href=#413 id=413 data-nosnippet>413</a>
-<a href=#414 id=414 data-nosnippet>414</a>    <span class="doccomment">/// Narrow this list query to return exactly one record.
+<a href=#329 id=329 data-nosnippet>329</a>    /// A [`limit`](Query::limit) on this query bounds the delete: at most `n`
+<a href=#330 id=330 data-nosnippet>330</a>    /// matching records are removed, chosen by [`order_by`](Query::order_by)
+<a href=#331 id=331 data-nosnippet>331</a>    /// when one is set. See [`Delete`] for the bounded-delete contract.
+<a href=#332 id=332 data-nosnippet>332</a>    ///
+<a href=#333 id=333 data-nosnippet>333</a>    /// # Panics
+<a href=#334 id=334 data-nosnippet>334</a>    ///
+<a href=#335 id=335 data-nosnippet>335</a>    /// Panics if this query has a limit and also carries includes, a
+<a href=#336 id=336 data-nosnippet>336</a>    /// projection, or row locks. A bounded delete does not discard those
+<a href=#337 id=337 data-nosnippet>337</a>    /// silently.
+<a href=#338 id=338 data-nosnippet>338</a>    ///
+<a href=#339 id=339 data-nosnippet>339</a>    /// # Examples
+<a href=#340 id=340 data-nosnippet>340</a>    ///
+<a href=#341 id=341 data-nosnippet>341</a>    /// ```
+<a href=#342 id=342 data-nosnippet>342</a>    /// # #[derive(Debug, toasty::Model)]
+<a href=#343 id=343 data-nosnippet>343</a>    /// # struct User {
+<a href=#344 id=344 data-nosnippet>344</a>    /// #     #[key]
+<a href=#345 id=345 data-nosnippet>345</a>    /// #     id: i64,
+<a href=#346 id=346 data-nosnippet>346</a>    /// #     name: String,
+<a href=#347 id=347 data-nosnippet>347</a>    /// # }
+<a href=#348 id=348 data-nosnippet>348</a>    /// use toasty::stmt::{List, Query};
+<a href=#349 id=349 data-nosnippet>349</a>    ///
+<a href=#350 id=350 data-nosnippet>350</a>    /// let delete = Query::&lt;List&lt;User&gt;&gt;::all().filter(User::fields().name().eq("Alice"))
+<a href=#351 id=351 data-nosnippet>351</a>    ///     .delete();
+<a href=#352 id=352 data-nosnippet>352</a>    /// ```
+<a href=#353 id=353 data-nosnippet>353</a>    </span><span class="kw">pub fn </span>delete(<span class="self">self</span>) -&gt; Delete&lt;()&gt; {
+<a href=#354 id=354 data-nosnippet>354</a>        <span class="kw">if </span><span class="self">self</span>.untyped.limit.is_some() {
+<a href=#355 id=355 data-nosnippet>355</a>            <span class="kw">let </span>plain_model = <span class="macro">matches!</span>(
+<a href=#356 id=356 data-nosnippet>356</a>                <span class="kw-2">&amp;</span><span class="self">self</span>.untyped.body,
+<a href=#357 id=357 data-nosnippet>357</a>                stmt::ExprSet::Select(select)
+<a href=#358 id=358 data-nosnippet>358</a>                    <span class="kw">if </span><span class="macro">matches!</span>(<span class="kw-2">&amp;</span>select.returning, Returning::Model { include } <span class="kw">if </span>include.is_empty())
+<a href=#359 id=359 data-nosnippet>359</a>            );
+<a href=#360 id=360 data-nosnippet>360</a>            <span class="macro">assert!</span>(
+<a href=#361 id=361 data-nosnippet>361</a>                plain_model &amp;&amp; <span class="self">self</span>.untyped.locks.is_empty(),
+<a href=#362 id=362 data-nosnippet>362</a>                <span class="string">"a bounded delete (`.limit(n).delete()`) cannot carry includes, a projection, or row locks"
+<a href=#363 id=363 data-nosnippet>363</a>            </span>);
+<a href=#364 id=364 data-nosnippet>364</a>        }
+<a href=#365 id=365 data-nosnippet>365</a>
+<a href=#366 id=366 data-nosnippet>366</a>        Delete::from_untyped(<span class="self">self</span>.untyped.delete())
+<a href=#367 id=367 data-nosnippet>367</a>    }
+<a href=#368 id=368 data-nosnippet>368</a>
+<a href=#369 id=369 data-nosnippet>369</a>    <span class="doccomment">/// Widen a single-row query back into a list query.
+<a href=#370 id=370 data-nosnippet>370</a>    ///
+<a href=#371 id=371 data-nosnippet>371</a>    /// This is the inverse of [`first`](Query::first) or [`one`](Query::one).
+<a href=#372 id=372 data-nosnippet>372</a>    /// Panics if the query is not currently in single-row mode.
+<a href=#373 id=373 data-nosnippet>373</a>    ///
+<a href=#374 id=374 data-nosnippet>374</a>    /// # Panics
+<a href=#375 id=375 data-nosnippet>375</a>    ///
+<a href=#376 id=376 data-nosnippet>376</a>    /// Panics if this query is not a single-row query.
+<a href=#377 id=377 data-nosnippet>377</a>    ///
+<a href=#378 id=378 data-nosnippet>378</a>    /// # Examples
+<a href=#379 id=379 data-nosnippet>379</a>    ///
+<a href=#380 id=380 data-nosnippet>380</a>    /// ```
+<a href=#381 id=381 data-nosnippet>381</a>    /// # #[derive(Debug, toasty::Model)]
+<a href=#382 id=382 data-nosnippet>382</a>    /// # struct User {
+<a href=#383 id=383 data-nosnippet>383</a>    /// #     #[key]
+<a href=#384 id=384 data-nosnippet>384</a>    /// #     id: i64,
+<a href=#385 id=385 data-nosnippet>385</a>    /// #     name: String,
+<a href=#386 id=386 data-nosnippet>386</a>    /// # }
+<a href=#387 id=387 data-nosnippet>387</a>    /// use toasty::stmt::{List, Query};
+<a href=#388 id=388 data-nosnippet>388</a>    ///
+<a href=#389 id=389 data-nosnippet>389</a>    /// let q: Query&lt;User&gt; = Query::&lt;List&lt;User&gt;&gt;::all().one();
+<a href=#390 id=390 data-nosnippet>390</a>    /// let _list_q: Query&lt;List&lt;User&gt;&gt; = q.to_list();
+<a href=#391 id=391 data-nosnippet>391</a>    /// ```
+<a href=#392 id=392 data-nosnippet>392</a>    </span><span class="kw">pub fn </span>to_list(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; Query&lt;List&lt;T&gt;&gt; {
+<a href=#393 id=393 data-nosnippet>393</a>        <span class="macro">assert!</span>(<span class="self">self</span>.untyped.single, <span class="string">"not a single query"</span>);
+<a href=#394 id=394 data-nosnippet>394</a>        <span class="self">self</span>.untyped.single = <span class="bool-val">false</span>;
+<a href=#395 id=395 data-nosnippet>395</a>
+<a href=#396 id=396 data-nosnippet>396</a>        Query {
+<a href=#397 id=397 data-nosnippet>397</a>            untyped: <span class="self">self</span>.untyped,
+<a href=#398 id=398 data-nosnippet>398</a>            _p: PhantomData,
+<a href=#399 id=399 data-nosnippet>399</a>        }
+<a href=#400 id=400 data-nosnippet>400</a>    }
+<a href=#401 id=401 data-nosnippet>401</a>}
+<a href=#402 id=402 data-nosnippet>402</a>
+<a href=#403 id=403 data-nosnippet>403</a><span class="kw">impl</span>&lt;T&gt; Query&lt;List&lt;T&gt;&gt; {
+<a href=#404 id=404 data-nosnippet>404</a>    <span class="doccomment">/// Narrow this list query to return at most one record, wrapped in
+<a href=#405 id=405 data-nosnippet>405</a>    /// `Option`.
+<a href=#406 id=406 data-nosnippet>406</a>    ///
+<a href=#407 id=407 data-nosnippet>407</a>    /// The resulting `Query&lt;Option&lt;T&gt;&gt;` returns `Some(record)` if at least one
+<a href=#408 id=408 data-nosnippet>408</a>    /// row matches, or `None` if no rows match.
+<a href=#409 id=409 data-nosnippet>409</a>    ///
+<a href=#410 id=410 data-nosnippet>410</a>    /// This applies `LIMIT 1` to the database query. Toasty may then filter
+<a href=#411 id=411 data-nosnippet>411</a>    /// the returned row, so `None` does not always mean that no rows in the
+<a href=#412 id=412 data-nosnippet>412</a>    /// table match the filter expression.
+<a href=#413 id=413 data-nosnippet>413</a>    ///
+<a href=#414 id=414 data-nosnippet>414</a>    /// # Examples
 <a href=#415 id=415 data-nosnippet>415</a>    ///
-<a href=#416 id=416 data-nosnippet>416</a>    /// The resulting `Query&lt;T&gt;` returns the record directly. If no rows match,
-<a href=#417 id=417 data-nosnippet>417</a>    /// execution returns an error.
-<a href=#418 id=418 data-nosnippet>418</a>    ///
-<a href=#419 id=419 data-nosnippet>419</a>    /// This applies `LIMIT 1` to the database query. If Toasty filters the
-<a href=#420 id=420 data-nosnippet>420</a>    /// returned row out, execution returns the same error as when the database
-<a href=#421 id=421 data-nosnippet>421</a>    /// returns no rows.
-<a href=#422 id=422 data-nosnippet>422</a>    ///
-<a href=#423 id=423 data-nosnippet>423</a>    /// # Examples
+<a href=#416 id=416 data-nosnippet>416</a>    /// ```
+<a href=#417 id=417 data-nosnippet>417</a>    /// # #[derive(Debug, toasty::Model)]
+<a href=#418 id=418 data-nosnippet>418</a>    /// # struct User {
+<a href=#419 id=419 data-nosnippet>419</a>    /// #     #[key]
+<a href=#420 id=420 data-nosnippet>420</a>    /// #     id: i64,
+<a href=#421 id=421 data-nosnippet>421</a>    /// #     name: String,
+<a href=#422 id=422 data-nosnippet>422</a>    /// # }
+<a href=#423 id=423 data-nosnippet>423</a>    /// use toasty::stmt::{List, Query};
 <a href=#424 id=424 data-nosnippet>424</a>    ///
-<a href=#425 id=425 data-nosnippet>425</a>    /// ```
-<a href=#426 id=426 data-nosnippet>426</a>    /// # #[derive(Debug, toasty::Model)]
-<a href=#427 id=427 data-nosnippet>427</a>    /// # struct User {
-<a href=#428 id=428 data-nosnippet>428</a>    /// #     #[key]
-<a href=#429 id=429 data-nosnippet>429</a>    /// #     id: i64,
-<a href=#430 id=430 data-nosnippet>430</a>    /// #     name: String,
-<a href=#431 id=431 data-nosnippet>431</a>    /// # }
-<a href=#432 id=432 data-nosnippet>432</a>    /// use toasty::stmt::{List, Query};
-<a href=#433 id=433 data-nosnippet>433</a>    ///
-<a href=#434 id=434 data-nosnippet>434</a>    /// let q: Query&lt;User&gt; = Query::&lt;List&lt;User&gt;&gt;::all().one();
-<a href=#435 id=435 data-nosnippet>435</a>    /// ```
-<a href=#436 id=436 data-nosnippet>436</a>    </span><span class="kw">pub fn </span>one(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; Query&lt;T&gt; {
-<a href=#437 id=437 data-nosnippet>437</a>        set_first(<span class="kw-2">&amp;mut </span><span class="self">self</span>.untyped);
-<a href=#438 id=438 data-nosnippet>438</a>
-<a href=#439 id=439 data-nosnippet>439</a>        Query {
-<a href=#440 id=440 data-nosnippet>440</a>            untyped: <span class="self">self</span>.untyped,
-<a href=#441 id=441 data-nosnippet>441</a>            _p: PhantomData,
-<a href=#442 id=442 data-nosnippet>442</a>        }
-<a href=#443 id=443 data-nosnippet>443</a>    }
-<a href=#444 id=444 data-nosnippet>444</a>}
-<a href=#445 id=445 data-nosnippet>445</a>
-<a href=#446 id=446 data-nosnippet>446</a><span class="kw">impl</span>&lt;T: Model&gt; Query&lt;List&lt;T&gt;&gt; {
-<a href=#447 id=447 data-nosnippet>447</a>    <span class="doccomment">/// Convert this query into a [`RelationInsert`] statement that inserts `item` into the
-<a href=#448 id=448 data-nosnippet>448</a>    /// relation that produced this list query.
-<a href=#449 id=449 data-nosnippet>449</a>    </span><span class="kw">pub fn </span>insert(<span class="self">self</span>, item: <span class="kw">impl </span>IntoExpr&lt;T&gt;) -&gt; RelationInsert&lt;T&gt; {
-<a href=#450 id=450 data-nosnippet>450</a>        RelationInsert {
-<a href=#451 id=451 data-nosnippet>451</a>            query: <span class="self">self</span>,
-<a href=#452 id=452 data-nosnippet>452</a>            item: item.into_expr(),
-<a href=#453 id=453 data-nosnippet>453</a>        }
-<a href=#454 id=454 data-nosnippet>454</a>    }
-<a href=#455 id=455 data-nosnippet>455</a>
-<a href=#456 id=456 data-nosnippet>456</a>    <span class="doccomment">/// Convert this query into a [`RelationRemove`] statement that removes `item` from the
-<a href=#457 id=457 data-nosnippet>457</a>    /// relation that produced this list query.
-<a href=#458 id=458 data-nosnippet>458</a>    </span><span class="kw">pub fn </span>remove(<span class="self">self</span>, item: <span class="kw">impl </span>IntoExpr&lt;T&gt;) -&gt; RelationRemove&lt;T&gt; {
-<a href=#459 id=459 data-nosnippet>459</a>        RelationRemove {
-<a href=#460 id=460 data-nosnippet>460</a>            query: <span class="self">self</span>,
-<a href=#461 id=461 data-nosnippet>461</a>            item: item.into_expr(),
-<a href=#462 id=462 data-nosnippet>462</a>        }
-<a href=#463 id=463 data-nosnippet>463</a>    }
-<a href=#464 id=464 data-nosnippet>464</a>}
-<a href=#465 id=465 data-nosnippet>465</a>
-<a href=#466 id=466 data-nosnippet>466</a><span class="kw">fn </span>set_first(query: <span class="kw-2">&amp;mut </span>stmt::Query) {
-<a href=#467 id=467 data-nosnippet>467</a>    <span class="macro">assert!</span>(!query.single, <span class="string">"query is single"</span>);
-<a href=#468 id=468 data-nosnippet>468</a>    query.single = <span class="bool-val">true</span>;
-<a href=#469 id=469 data-nosnippet>469</a>    <span class="kw">let </span>offset = <span class="kw">match </span><span class="kw-2">&amp;</span>query.limit {
-<a href=#470 id=470 data-nosnippet>470</a>        <span class="prelude-val">Some</span>(stmt::Limit::Offset(limit_offset)) =&gt; limit_offset.offset.clone(),
-<a href=#471 id=471 data-nosnippet>471</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
-<a href=#472 id=472 data-nosnippet>472</a>    };
-<a href=#473 id=473 data-nosnippet>473</a>    query.limit = <span class="prelude-val">Some</span>(stmt::Limit::Offset(stmt::LimitOffset {
-<a href=#474 id=474 data-nosnippet>474</a>        limit: stmt::Expr::Static(stmt::Value::I64(<span class="number">1</span>)),
-<a href=#475 id=475 data-nosnippet>475</a>        offset,
-<a href=#476 id=476 data-nosnippet>476</a>    }));
-<a href=#477 id=477 data-nosnippet>477</a>}
-<a href=#478 id=478 data-nosnippet>478</a>
-<a href=#479 id=479 data-nosnippet>479</a><span class="kw">impl</span>&lt;T: Load&gt; Query&lt;T&gt; {
-<a href=#480 id=480 data-nosnippet>480</a>    <span class="doccomment">/// Execute this query against the given executor and return the result.
-<a href=#481 id=481 data-nosnippet>481</a>    ///
-<a href=#482 id=482 data-nosnippet>482</a>    /// The return type depends on the query's type parameter `T`:
-<a href=#483 id=483 data-nosnippet>483</a>    /// - `Query&lt;List&lt;M&gt;&gt;` returns `Vec&lt;M&gt;`.
-<a href=#484 id=484 data-nosnippet>484</a>    /// - `Query&lt;M&gt;` returns `M` (errors if no row matches).
-<a href=#485 id=485 data-nosnippet>485</a>    /// - `Query&lt;Option&lt;M&gt;&gt;` returns `Option&lt;M&gt;`.
-<a href=#486 id=486 data-nosnippet>486</a>    ///
-<a href=#487 id=487 data-nosnippet>487</a>    /// # Examples
-<a href=#488 id=488 data-nosnippet>488</a>    ///
-<a href=#489 id=489 data-nosnippet>489</a>    /// ```
-<a href=#490 id=490 data-nosnippet>490</a>    /// # tokio::runtime::Runtime::new().unwrap().block_on(async {
-<a href=#491 id=491 data-nosnippet>491</a>    /// # #[derive(Debug, toasty::Model)]
-<a href=#492 id=492 data-nosnippet>492</a>    /// # struct User {
-<a href=#493 id=493 data-nosnippet>493</a>    /// #     #[key]
-<a href=#494 id=494 data-nosnippet>494</a>    /// #     id: i64,
-<a href=#495 id=495 data-nosnippet>495</a>    /// #     name: String,
-<a href=#496 id=496 data-nosnippet>496</a>    /// # }
-<a href=#497 id=497 data-nosnippet>497</a>    /// # let driver = toasty_driver_sqlite::Sqlite::in_memory();
-<a href=#498 id=498 data-nosnippet>498</a>    /// # let mut db = toasty::Db::builder().models(toasty::models!(User)).build(driver).await.unwrap();
-<a href=#499 id=499 data-nosnippet>499</a>    /// # db.push_schema().await.unwrap();
-<a href=#500 id=500 data-nosnippet>500</a>    /// use toasty::stmt::{List, Query};
-<a href=#501 id=501 data-nosnippet>501</a>    ///
-<a href=#502 id=502 data-nosnippet>502</a>    /// let users: Vec&lt;User&gt; = Query::&lt;List&lt;User&gt;&gt;::all()
-<a href=#503 id=503 data-nosnippet>503</a>    ///     .exec(&amp;mut db)
-<a href=#504 id=504 data-nosnippet>504</a>    ///     .await
-<a href=#505 id=505 data-nosnippet>505</a>    ///     .unwrap();
-<a href=#506 id=506 data-nosnippet>506</a>    /// # });
-<a href=#507 id=507 data-nosnippet>507</a>    /// ```
-<a href=#508 id=508 data-nosnippet>508</a>    </span><span class="kw">pub async fn </span>exec(<span class="self">self</span>, executor: <span class="kw-2">&amp;mut </span><span class="kw">dyn </span>Executor) -&gt; <span class="prelude-ty">Result</span>&lt;T::Output&gt; {
-<a href=#509 id=509 data-nosnippet>509</a>        executor.exec(<span class="self">self</span>.into_statement()).<span class="kw">await
-<a href=#510 id=510 data-nosnippet>510</a>    </span>}
-<a href=#511 id=511 data-nosnippet>511</a>}
-<a href=#512 id=512 data-nosnippet>512</a>
-<a href=#513 id=513 data-nosnippet>513</a><span class="doccomment">/// Methods for list queries: `Query&lt;List&lt;M&gt;&gt;`
-<a href=#514 id=514 data-nosnippet>514</a></span><span class="kw">impl</span>&lt;M: Model&gt; Query&lt;List&lt;M&gt;&gt; {
-<a href=#515 id=515 data-nosnippet>515</a>    <span class="doccomment">/// Convert this list query into a count query that returns the number of
-<a href=#516 id=516 data-nosnippet>516</a>    /// matching records as a `u64`.
-<a href=#517 id=517 data-nosnippet>517</a>    ///
-<a href=#518 id=518 data-nosnippet>518</a>    /// The returned `Query&lt;u64&gt;` wraps a `SELECT COUNT(*)` query.
-<a href=#519 id=519 data-nosnippet>519</a>    ///
-<a href=#520 id=520 data-nosnippet>520</a>    /// # Examples
-<a href=#521 id=521 data-nosnippet>521</a>    ///
-<a href=#522 id=522 data-nosnippet>522</a>    /// ```
-<a href=#523 id=523 data-nosnippet>523</a>    /// # #[derive(Debug, toasty::Model)]
-<a href=#524 id=524 data-nosnippet>524</a>    /// # struct User {
-<a href=#525 id=525 data-nosnippet>525</a>    /// #     #[key]
-<a href=#526 id=526 data-nosnippet>526</a>    /// #     id: i64,
-<a href=#527 id=527 data-nosnippet>527</a>    /// #     name: String,
-<a href=#528 id=528 data-nosnippet>528</a>    /// # }
-<a href=#529 id=529 data-nosnippet>529</a>    /// use toasty::stmt::{List, Query};
-<a href=#530 id=530 data-nosnippet>530</a>    ///
-<a href=#531 id=531 data-nosnippet>531</a>    /// let q: Query&lt;u64&gt; = Query::&lt;List&lt;User&gt;&gt;::all().count();
-<a href=#532 id=532 data-nosnippet>532</a>    /// ```
-<a href=#533 id=533 data-nosnippet>533</a>    </span><span class="kw">pub fn </span>count(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; Query&lt;u64&gt; {
-<a href=#534 id=534 data-nosnippet>534</a>        <span class="comment">// Aggregate all matching rows into a single `COUNT(*)` row
-<a href=#535 id=535 data-nosnippet>535</a>        </span><span class="kw">let </span>select = <span class="self">self</span>.untyped.body.as_select_mut_unwrap();
-<a href=#536 id=536 data-nosnippet>536</a>        select.returning = Returning::Project(stmt::Expr::count_star());
-<a href=#537 id=537 data-nosnippet>537</a>        select.group_by = <span class="prelude-val">Some</span>(stmt::GroupBy::implicit());
-<a href=#538 id=538 data-nosnippet>538</a>        <span class="self">self</span>.untyped.single = <span class="bool-val">true</span>;
-<a href=#539 id=539 data-nosnippet>539</a>
-<a href=#540 id=540 data-nosnippet>540</a>        Query::from_untyped(<span class="self">self</span>.untyped)
-<a href=#541 id=541 data-nosnippet>541</a>    }
-<a href=#542 id=542 data-nosnippet>542</a>
-<a href=#543 id=543 data-nosnippet>543</a>    <span class="doccomment">/// Project this list query onto an expression, narrowing the returned
-<a href=#544 id=544 data-nosnippet>544</a>    /// shape from `M` to `T`.
-<a href=#545 id=545 data-nosnippet>545</a>    ///
-<a href=#546 id=546 data-nosnippet>546</a>    /// `projection` can be any expression source: a single field path
-<a href=#547 id=547 data-nosnippet>547</a>    /// (returning `Vec&lt;T&gt;` for the field's Rust type), a tuple of field paths
-<a href=#548 id=548 data-nosnippet>548</a>    /// (returning `Vec` of a tuple), or any other type that implements
-<a href=#549 id=549 data-nosnippet>549</a>    /// `IntoExpr&lt;T&gt;`.  The default model projection is replaced wholesale by
-<a href=#550 id=550 data-nosnippet>550</a>    /// the columns the projection expression references.
-<a href=#551 id=551 data-nosnippet>551</a>    ///
-<a href=#552 id=552 data-nosnippet>552</a>    /// A multi-step (`via`) relation can be projected as well: a `has_many`
-<a href=#553 id=553 data-nosnippet>553</a>    /// `via` yields a `Vec` of the distinct targets reached through the path
-<a href=#554 id=554 data-nosnippet>554</a>    /// per row, and a single (`has_one`) `via` yields one target (or `None`).
-<a href=#555 id=555 data-nosnippet>555</a>    /// This is supported on SQL backends (SQLite, PostgreSQL, MySQL); it is
-<a href=#556 id=556 data-nosnippet>556</a>    /// not yet available on DynamoDB.
-<a href=#557 id=557 data-nosnippet>557</a>    ///
-<a href=#558 id=558 data-nosnippet>558</a>    /// # Examples
-<a href=#559 id=559 data-nosnippet>559</a>    ///
-<a href=#560 id=560 data-nosnippet>560</a>    /// ```
-<a href=#561 id=561 data-nosnippet>561</a>    /// # tokio::runtime::Runtime::new().unwrap().block_on(async {
-<a href=#562 id=562 data-nosnippet>562</a>    /// # #[derive(Debug, toasty::Model)]
-<a href=#563 id=563 data-nosnippet>563</a>    /// # struct User {
-<a href=#564 id=564 data-nosnippet>564</a>    /// #     #[key]
-<a href=#565 id=565 data-nosnippet>565</a>    /// #     id: i64,
-<a href=#566 id=566 data-nosnippet>566</a>    /// #     name: String,
-<a href=#567 id=567 data-nosnippet>567</a>    /// # }
-<a href=#568 id=568 data-nosnippet>568</a>    /// # let driver = toasty_driver_sqlite::Sqlite::in_memory();
-<a href=#569 id=569 data-nosnippet>569</a>    /// # let mut db = toasty::Db::builder().models(toasty::models!(User)).build(driver).await.unwrap();
-<a href=#570 id=570 data-nosnippet>570</a>    /// # db.push_schema().await.unwrap();
-<a href=#571 id=571 data-nosnippet>571</a>    /// use toasty::stmt::{List, Query};
-<a href=#572 id=572 data-nosnippet>572</a>    ///
-<a href=#573 id=573 data-nosnippet>573</a>    /// // Single-field projection: returns `Vec&lt;String&gt;`.
-<a href=#574 id=574 data-nosnippet>574</a>    /// let names: Vec&lt;String&gt; = Query::&lt;List&lt;User&gt;&gt;::all()
-<a href=#575 id=575 data-nosnippet>575</a>    ///     .select(User::fields().name())
-<a href=#576 id=576 data-nosnippet>576</a>    ///     .exec(&amp;mut db)
-<a href=#577 id=577 data-nosnippet>577</a>    ///     .await
-<a href=#578 id=578 data-nosnippet>578</a>    ///     .unwrap();
+<a href=#425 id=425 data-nosnippet>425</a>    /// let q: Query&lt;Option&lt;User&gt;&gt; = Query::&lt;List&lt;User&gt;&gt;::all().first();
+<a href=#426 id=426 data-nosnippet>426</a>    /// ```
+<a href=#427 id=427 data-nosnippet>427</a>    </span><span class="kw">pub fn </span>first(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; Query&lt;<span class="prelude-ty">Option</span>&lt;T&gt;&gt; {
+<a href=#428 id=428 data-nosnippet>428</a>        set_first(<span class="kw-2">&amp;mut </span><span class="self">self</span>.untyped);
+<a href=#429 id=429 data-nosnippet>429</a>
+<a href=#430 id=430 data-nosnippet>430</a>        Query {
+<a href=#431 id=431 data-nosnippet>431</a>            untyped: <span class="self">self</span>.untyped,
+<a href=#432 id=432 data-nosnippet>432</a>            _p: PhantomData,
+<a href=#433 id=433 data-nosnippet>433</a>        }
+<a href=#434 id=434 data-nosnippet>434</a>    }
+<a href=#435 id=435 data-nosnippet>435</a>
+<a href=#436 id=436 data-nosnippet>436</a>    <span class="doccomment">/// Narrow this list query to return exactly one record.
+<a href=#437 id=437 data-nosnippet>437</a>    ///
+<a href=#438 id=438 data-nosnippet>438</a>    /// The resulting `Query&lt;T&gt;` returns the record directly. If no rows match,
+<a href=#439 id=439 data-nosnippet>439</a>    /// execution returns an error.
+<a href=#440 id=440 data-nosnippet>440</a>    ///
+<a href=#441 id=441 data-nosnippet>441</a>    /// This applies `LIMIT 1` to the database query. If Toasty filters the
+<a href=#442 id=442 data-nosnippet>442</a>    /// returned row out, execution returns the same error as when the database
+<a href=#443 id=443 data-nosnippet>443</a>    /// returns no rows.
+<a href=#444 id=444 data-nosnippet>444</a>    ///
+<a href=#445 id=445 data-nosnippet>445</a>    /// # Examples
+<a href=#446 id=446 data-nosnippet>446</a>    ///
+<a href=#447 id=447 data-nosnippet>447</a>    /// ```
+<a href=#448 id=448 data-nosnippet>448</a>    /// # #[derive(Debug, toasty::Model)]
+<a href=#449 id=449 data-nosnippet>449</a>    /// # struct User {
+<a href=#450 id=450 data-nosnippet>450</a>    /// #     #[key]
+<a href=#451 id=451 data-nosnippet>451</a>    /// #     id: i64,
+<a href=#452 id=452 data-nosnippet>452</a>    /// #     name: String,
+<a href=#453 id=453 data-nosnippet>453</a>    /// # }
+<a href=#454 id=454 data-nosnippet>454</a>    /// use toasty::stmt::{List, Query};
+<a href=#455 id=455 data-nosnippet>455</a>    ///
+<a href=#456 id=456 data-nosnippet>456</a>    /// let q: Query&lt;User&gt; = Query::&lt;List&lt;User&gt;&gt;::all().one();
+<a href=#457 id=457 data-nosnippet>457</a>    /// ```
+<a href=#458 id=458 data-nosnippet>458</a>    </span><span class="kw">pub fn </span>one(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; Query&lt;T&gt; {
+<a href=#459 id=459 data-nosnippet>459</a>        set_first(<span class="kw-2">&amp;mut </span><span class="self">self</span>.untyped);
+<a href=#460 id=460 data-nosnippet>460</a>
+<a href=#461 id=461 data-nosnippet>461</a>        Query {
+<a href=#462 id=462 data-nosnippet>462</a>            untyped: <span class="self">self</span>.untyped,
+<a href=#463 id=463 data-nosnippet>463</a>            _p: PhantomData,
+<a href=#464 id=464 data-nosnippet>464</a>        }
+<a href=#465 id=465 data-nosnippet>465</a>    }
+<a href=#466 id=466 data-nosnippet>466</a>}
+<a href=#467 id=467 data-nosnippet>467</a>
+<a href=#468 id=468 data-nosnippet>468</a><span class="kw">impl</span>&lt;T: Model&gt; Query&lt;List&lt;T&gt;&gt; {
+<a href=#469 id=469 data-nosnippet>469</a>    <span class="doccomment">/// Convert this query into a [`RelationInsert`] statement that inserts `item` into the
+<a href=#470 id=470 data-nosnippet>470</a>    /// relation that produced this list query.
+<a href=#471 id=471 data-nosnippet>471</a>    </span><span class="kw">pub fn </span>insert(<span class="self">self</span>, item: <span class="kw">impl </span>IntoExpr&lt;T&gt;) -&gt; RelationInsert&lt;T&gt; {
+<a href=#472 id=472 data-nosnippet>472</a>        RelationInsert {
+<a href=#473 id=473 data-nosnippet>473</a>            query: <span class="self">self</span>,
+<a href=#474 id=474 data-nosnippet>474</a>            item: item.into_expr(),
+<a href=#475 id=475 data-nosnippet>475</a>        }
+<a href=#476 id=476 data-nosnippet>476</a>    }
+<a href=#477 id=477 data-nosnippet>477</a>
+<a href=#478 id=478 data-nosnippet>478</a>    <span class="doccomment">/// Convert this query into a [`RelationRemove`] statement that removes `item` from the
+<a href=#479 id=479 data-nosnippet>479</a>    /// relation that produced this list query.
+<a href=#480 id=480 data-nosnippet>480</a>    </span><span class="kw">pub fn </span>remove(<span class="self">self</span>, item: <span class="kw">impl </span>IntoExpr&lt;T&gt;) -&gt; RelationRemove&lt;T&gt; {
+<a href=#481 id=481 data-nosnippet>481</a>        RelationRemove {
+<a href=#482 id=482 data-nosnippet>482</a>            query: <span class="self">self</span>,
+<a href=#483 id=483 data-nosnippet>483</a>            item: item.into_expr(),
+<a href=#484 id=484 data-nosnippet>484</a>        }
+<a href=#485 id=485 data-nosnippet>485</a>    }
+<a href=#486 id=486 data-nosnippet>486</a>}
+<a href=#487 id=487 data-nosnippet>487</a>
+<a href=#488 id=488 data-nosnippet>488</a><span class="kw">fn </span>set_first(query: <span class="kw-2">&amp;mut </span>stmt::Query) {
+<a href=#489 id=489 data-nosnippet>489</a>    <span class="macro">assert!</span>(!query.single, <span class="string">"query is single"</span>);
+<a href=#490 id=490 data-nosnippet>490</a>    query.single = <span class="bool-val">true</span>;
+<a href=#491 id=491 data-nosnippet>491</a>    <span class="kw">let </span>offset = <span class="kw">match </span><span class="kw-2">&amp;</span>query.limit {
+<a href=#492 id=492 data-nosnippet>492</a>        <span class="prelude-val">Some</span>(stmt::Limit::Offset(limit_offset)) =&gt; limit_offset.offset.clone(),
+<a href=#493 id=493 data-nosnippet>493</a>        <span class="kw">_ </span>=&gt; <span class="prelude-val">None</span>,
+<a href=#494 id=494 data-nosnippet>494</a>    };
+<a href=#495 id=495 data-nosnippet>495</a>    query.limit = <span class="prelude-val">Some</span>(stmt::Limit::Offset(stmt::LimitOffset {
+<a href=#496 id=496 data-nosnippet>496</a>        limit: stmt::Expr::Static(stmt::Value::I64(<span class="number">1</span>)),
+<a href=#497 id=497 data-nosnippet>497</a>        offset,
+<a href=#498 id=498 data-nosnippet>498</a>    }));
+<a href=#499 id=499 data-nosnippet>499</a>}
+<a href=#500 id=500 data-nosnippet>500</a>
+<a href=#501 id=501 data-nosnippet>501</a><span class="kw">impl</span>&lt;T: Load&gt; Query&lt;T&gt; {
+<a href=#502 id=502 data-nosnippet>502</a>    <span class="doccomment">/// Execute this query against the given executor and return the result.
+<a href=#503 id=503 data-nosnippet>503</a>    ///
+<a href=#504 id=504 data-nosnippet>504</a>    /// The return type depends on the query's type parameter `T`:
+<a href=#505 id=505 data-nosnippet>505</a>    /// - `Query&lt;List&lt;M&gt;&gt;` returns `Vec&lt;M&gt;`.
+<a href=#506 id=506 data-nosnippet>506</a>    /// - `Query&lt;M&gt;` returns `M` (errors if no row matches).
+<a href=#507 id=507 data-nosnippet>507</a>    /// - `Query&lt;Option&lt;M&gt;&gt;` returns `Option&lt;M&gt;`.
+<a href=#508 id=508 data-nosnippet>508</a>    ///
+<a href=#509 id=509 data-nosnippet>509</a>    /// # Examples
+<a href=#510 id=510 data-nosnippet>510</a>    ///
+<a href=#511 id=511 data-nosnippet>511</a>    /// ```
+<a href=#512 id=512 data-nosnippet>512</a>    /// # tokio::runtime::Runtime::new().unwrap().block_on(async {
+<a href=#513 id=513 data-nosnippet>513</a>    /// # #[derive(Debug, toasty::Model)]
+<a href=#514 id=514 data-nosnippet>514</a>    /// # struct User {
+<a href=#515 id=515 data-nosnippet>515</a>    /// #     #[key]
+<a href=#516 id=516 data-nosnippet>516</a>    /// #     id: i64,
+<a href=#517 id=517 data-nosnippet>517</a>    /// #     name: String,
+<a href=#518 id=518 data-nosnippet>518</a>    /// # }
+<a href=#519 id=519 data-nosnippet>519</a>    /// # let driver = toasty_driver_sqlite::Sqlite::in_memory();
+<a href=#520 id=520 data-nosnippet>520</a>    /// # let mut db = toasty::Db::builder().models(toasty::models!(User)).build(driver).await.unwrap();
+<a href=#521 id=521 data-nosnippet>521</a>    /// # db.push_schema().await.unwrap();
+<a href=#522 id=522 data-nosnippet>522</a>    /// use toasty::stmt::{List, Query};
+<a href=#523 id=523 data-nosnippet>523</a>    ///
+<a href=#524 id=524 data-nosnippet>524</a>    /// let users: Vec&lt;User&gt; = Query::&lt;List&lt;User&gt;&gt;::all()
+<a href=#525 id=525 data-nosnippet>525</a>    ///     .exec(&amp;mut db)
+<a href=#526 id=526 data-nosnippet>526</a>    ///     .await
+<a href=#527 id=527 data-nosnippet>527</a>    ///     .unwrap();
+<a href=#528 id=528 data-nosnippet>528</a>    /// # });
+<a href=#529 id=529 data-nosnippet>529</a>    /// ```
+<a href=#530 id=530 data-nosnippet>530</a>    </span><span class="kw">pub async fn </span>exec(<span class="self">self</span>, executor: <span class="kw-2">&amp;mut </span><span class="kw">dyn </span>Executor) -&gt; <span class="prelude-ty">Result</span>&lt;T::Output&gt; {
+<a href=#531 id=531 data-nosnippet>531</a>        executor.exec(<span class="self">self</span>.into_statement()).<span class="kw">await
+<a href=#532 id=532 data-nosnippet>532</a>    </span>}
+<a href=#533 id=533 data-nosnippet>533</a>}
+<a href=#534 id=534 data-nosnippet>534</a>
+<a href=#535 id=535 data-nosnippet>535</a><span class="doccomment">/// Methods for list queries: `Query&lt;List&lt;M&gt;&gt;`
+<a href=#536 id=536 data-nosnippet>536</a></span><span class="kw">impl</span>&lt;M: Model&gt; Query&lt;List&lt;M&gt;&gt; {
+<a href=#537 id=537 data-nosnippet>537</a>    <span class="doccomment">/// Convert this list query into a count query that returns the number of
+<a href=#538 id=538 data-nosnippet>538</a>    /// matching records as a `u64`.
+<a href=#539 id=539 data-nosnippet>539</a>    ///
+<a href=#540 id=540 data-nosnippet>540</a>    /// The returned `Query&lt;u64&gt;` wraps a `SELECT COUNT(*)` query.
+<a href=#541 id=541 data-nosnippet>541</a>    ///
+<a href=#542 id=542 data-nosnippet>542</a>    /// # Examples
+<a href=#543 id=543 data-nosnippet>543</a>    ///
+<a href=#544 id=544 data-nosnippet>544</a>    /// ```
+<a href=#545 id=545 data-nosnippet>545</a>    /// # #[derive(Debug, toasty::Model)]
+<a href=#546 id=546 data-nosnippet>546</a>    /// # struct User {
+<a href=#547 id=547 data-nosnippet>547</a>    /// #     #[key]
+<a href=#548 id=548 data-nosnippet>548</a>    /// #     id: i64,
+<a href=#549 id=549 data-nosnippet>549</a>    /// #     name: String,
+<a href=#550 id=550 data-nosnippet>550</a>    /// # }
+<a href=#551 id=551 data-nosnippet>551</a>    /// use toasty::stmt::{List, Query};
+<a href=#552 id=552 data-nosnippet>552</a>    ///
+<a href=#553 id=553 data-nosnippet>553</a>    /// let q: Query&lt;u64&gt; = Query::&lt;List&lt;User&gt;&gt;::all().count();
+<a href=#554 id=554 data-nosnippet>554</a>    /// ```
+<a href=#555 id=555 data-nosnippet>555</a>    </span><span class="kw">pub fn </span>count(<span class="kw-2">mut </span><span class="self">self</span>) -&gt; Query&lt;u64&gt; {
+<a href=#556 id=556 data-nosnippet>556</a>        <span class="comment">// Aggregate all matching rows into a single `COUNT(*)` row
+<a href=#557 id=557 data-nosnippet>557</a>        </span><span class="kw">let </span>select = <span class="self">self</span>.untyped.body.as_select_mut_unwrap();
+<a href=#558 id=558 data-nosnippet>558</a>        select.returning = Returning::Project(stmt::Expr::count_star());
+<a href=#559 id=559 data-nosnippet>559</a>        select.group_by = <span class="prelude-val">Some</span>(stmt::GroupBy::implicit());
+<a href=#560 id=560 data-nosnippet>560</a>        <span class="self">self</span>.untyped.single = <span class="bool-val">true</span>;
+<a href=#561 id=561 data-nosnippet>561</a>
+<a href=#562 id=562 data-nosnippet>562</a>        Query::from_untyped(<span class="self">self</span>.untyped)
+<a href=#563 id=563 data-nosnippet>563</a>    }
+<a href=#564 id=564 data-nosnippet>564</a>
+<a href=#565 id=565 data-nosnippet>565</a>    <span class="doccomment">/// Project this list query onto an expression, narrowing the returned
+<a href=#566 id=566 data-nosnippet>566</a>    /// shape from `M` to `T`.
+<a href=#567 id=567 data-nosnippet>567</a>    ///
+<a href=#568 id=568 data-nosnippet>568</a>    /// `projection` can be any expression source: a single field path
+<a href=#569 id=569 data-nosnippet>569</a>    /// (returning `Vec&lt;T&gt;` for the field's Rust type), a tuple of field paths
+<a href=#570 id=570 data-nosnippet>570</a>    /// (returning `Vec` of a tuple), or any other type that implements
+<a href=#571 id=571 data-nosnippet>571</a>    /// `IntoExpr&lt;T&gt;`.  The default model projection is replaced wholesale by
+<a href=#572 id=572 data-nosnippet>572</a>    /// the columns the projection expression references.
+<a href=#573 id=573 data-nosnippet>573</a>    ///
+<a href=#574 id=574 data-nosnippet>574</a>    /// A multi-step (`via`) relation can be projected as well: a `has_many`
+<a href=#575 id=575 data-nosnippet>575</a>    /// `via` yields a `Vec` of the distinct targets reached through the path
+<a href=#576 id=576 data-nosnippet>576</a>    /// per row, and a single (`has_one`) `via` yields one target (or `None`).
+<a href=#577 id=577 data-nosnippet>577</a>    /// This is supported on SQL backends (SQLite, PostgreSQL, MySQL); it is
+<a href=#578 id=578 data-nosnippet>578</a>    /// not yet available on DynamoDB.
 <a href=#579 id=579 data-nosnippet>579</a>    ///
-<a href=#580 id=580 data-nosnippet>580</a>    /// // Tuple projection: returns `Vec&lt;(i64, String)&gt;`.
-<a href=#581 id=581 data-nosnippet>581</a>    /// let pairs: Vec&lt;(i64, String)&gt; = Query::&lt;List&lt;User&gt;&gt;::all()
-<a href=#582 id=582 data-nosnippet>582</a>    ///     .select((User::fields().id(), User::fields().name()))
-<a href=#583 id=583 data-nosnippet>583</a>    ///     .exec(&amp;mut db)
-<a href=#584 id=584 data-nosnippet>584</a>    ///     .await
-<a href=#585 id=585 data-nosnippet>585</a>    ///     .unwrap();
-<a href=#586 id=586 data-nosnippet>586</a>    /// # });
-<a href=#587 id=587 data-nosnippet>587</a>    /// ```
-<a href=#588 id=588 data-nosnippet>588</a>    </span><span class="kw">pub fn </span>select&lt;E, T&gt;(<span class="kw-2">mut </span><span class="self">self</span>, projection: E) -&gt; Query&lt;List&lt;T&gt;&gt;
-<a href=#589 id=589 data-nosnippet>589</a>    <span class="kw">where
-<a href=#590 id=590 data-nosnippet>590</a>        </span>E: IntoExpr&lt;T&gt;,
-<a href=#591 id=591 data-nosnippet>591</a>        T: Load,
-<a href=#592 id=592 data-nosnippet>592</a>    {
-<a href=#593 id=593 data-nosnippet>593</a>        <span class="kw-2">*</span><span class="self">self</span>.untyped.returning_mut_unwrap() = Returning::Project(projection.into_expr().untyped);
-<a href=#594 id=594 data-nosnippet>594</a>
-<a href=#595 id=595 data-nosnippet>595</a>        Query::from_untyped(<span class="self">self</span>.untyped)
-<a href=#596 id=596 data-nosnippet>596</a>    }
-<a href=#597 id=597 data-nosnippet>597</a>
-<a href=#598 id=598 data-nosnippet>598</a>    <span class="doccomment">/// Create a query that selects all records of `M`.
-<a href=#599 id=599 data-nosnippet>599</a>    ///
-<a href=#600 id=600 data-nosnippet>600</a>    /// # Examples
+<a href=#580 id=580 data-nosnippet>580</a>    /// # Examples
+<a href=#581 id=581 data-nosnippet>581</a>    ///
+<a href=#582 id=582 data-nosnippet>582</a>    /// ```
+<a href=#583 id=583 data-nosnippet>583</a>    /// # tokio::runtime::Runtime::new().unwrap().block_on(async {
+<a href=#584 id=584 data-nosnippet>584</a>    /// # #[derive(Debug, toasty::Model)]
+<a href=#585 id=585 data-nosnippet>585</a>    /// # struct User {
+<a href=#586 id=586 data-nosnippet>586</a>    /// #     #[key]
+<a href=#587 id=587 data-nosnippet>587</a>    /// #     id: i64,
+<a href=#588 id=588 data-nosnippet>588</a>    /// #     name: String,
+<a href=#589 id=589 data-nosnippet>589</a>    /// # }
+<a href=#590 id=590 data-nosnippet>590</a>    /// # let driver = toasty_driver_sqlite::Sqlite::in_memory();
+<a href=#591 id=591 data-nosnippet>591</a>    /// # let mut db = toasty::Db::builder().models(toasty::models!(User)).build(driver).await.unwrap();
+<a href=#592 id=592 data-nosnippet>592</a>    /// # db.push_schema().await.unwrap();
+<a href=#593 id=593 data-nosnippet>593</a>    /// use toasty::stmt::{List, Query};
+<a href=#594 id=594 data-nosnippet>594</a>    ///
+<a href=#595 id=595 data-nosnippet>595</a>    /// // Single-field projection: returns `Vec&lt;String&gt;`.
+<a href=#596 id=596 data-nosnippet>596</a>    /// let names: Vec&lt;String&gt; = Query::&lt;List&lt;User&gt;&gt;::all()
+<a href=#597 id=597 data-nosnippet>597</a>    ///     .select(User::fields().name())
+<a href=#598 id=598 data-nosnippet>598</a>    ///     .exec(&amp;mut db)
+<a href=#599 id=599 data-nosnippet>599</a>    ///     .await
+<a href=#600 id=600 data-nosnippet>600</a>    ///     .unwrap();
 <a href=#601 id=601 data-nosnippet>601</a>    ///
-<a href=#602 id=602 data-nosnippet>602</a>    /// ```
-<a href=#603 id=603 data-nosnippet>603</a>    /// # #[derive(Debug, toasty::Model)]
-<a href=#604 id=604 data-nosnippet>604</a>    /// # struct User {
-<a href=#605 id=605 data-nosnippet>605</a>    /// #     #[key]
-<a href=#606 id=606 data-nosnippet>606</a>    /// #     id: i64,
-<a href=#607 id=607 data-nosnippet>607</a>    /// #     name: String,
-<a href=#608 id=608 data-nosnippet>608</a>    /// # }
-<a href=#609 id=609 data-nosnippet>609</a>    /// use toasty::stmt::{List, Query};
-<a href=#610 id=610 data-nosnippet>610</a>    ///
-<a href=#611 id=611 data-nosnippet>611</a>    /// let q = Query::&lt;List&lt;User&gt;&gt;::all();
-<a href=#612 id=612 data-nosnippet>612</a>    /// ```
-<a href=#613 id=613 data-nosnippet>613</a>    </span><span class="kw">pub fn </span>all() -&gt; <span class="self">Self </span>{
-<a href=#614 id=614 data-nosnippet>614</a>        <span class="kw">let </span>filter = stmt::Expr::Value(Value::from_bool(<span class="bool-val">true</span>));
-<a href=#615 id=615 data-nosnippet>615</a>        <span class="kw">let </span><span class="kw-2">mut </span>query = stmt::Query::new_select(M::id(), filter);
-<a href=#616 id=616 data-nosnippet>616</a>        query.single = <span class="bool-val">false</span>;
-<a href=#617 id=617 data-nosnippet>617</a>        <span class="self">Self</span>::from_untyped(query)
+<a href=#602 id=602 data-nosnippet>602</a>    /// // Tuple projection: returns `Vec&lt;(i64, String)&gt;`.
+<a href=#603 id=603 data-nosnippet>603</a>    /// let pairs: Vec&lt;(i64, String)&gt; = Query::&lt;List&lt;User&gt;&gt;::all()
+<a href=#604 id=604 data-nosnippet>604</a>    ///     .select((User::fields().id(), User::fields().name()))
+<a href=#605 id=605 data-nosnippet>605</a>    ///     .exec(&amp;mut db)
+<a href=#606 id=606 data-nosnippet>606</a>    ///     .await
+<a href=#607 id=607 data-nosnippet>607</a>    ///     .unwrap();
+<a href=#608 id=608 data-nosnippet>608</a>    /// # });
+<a href=#609 id=609 data-nosnippet>609</a>    /// ```
+<a href=#610 id=610 data-nosnippet>610</a>    </span><span class="kw">pub fn </span>select&lt;E, T&gt;(<span class="kw-2">mut </span><span class="self">self</span>, projection: E) -&gt; Query&lt;List&lt;T&gt;&gt;
+<a href=#611 id=611 data-nosnippet>611</a>    <span class="kw">where
+<a href=#612 id=612 data-nosnippet>612</a>        </span>E: IntoExpr&lt;T&gt;,
+<a href=#613 id=613 data-nosnippet>613</a>        T: Load,
+<a href=#614 id=614 data-nosnippet>614</a>    {
+<a href=#615 id=615 data-nosnippet>615</a>        <span class="kw-2">*</span><span class="self">self</span>.untyped.returning_mut_unwrap() = Returning::Project(projection.into_expr().untyped);
+<a href=#616 id=616 data-nosnippet>616</a>
+<a href=#617 id=617 data-nosnippet>617</a>        Query::from_untyped(<span class="self">self</span>.untyped)
 <a href=#618 id=618 data-nosnippet>618</a>    }
 <a href=#619 id=619 data-nosnippet>619</a>
-<a href=#620 id=620 data-nosnippet>620</a>    <span class="doccomment">/// Sort this query so the most recently inserted records on `field`
-<a href=#621 id=621 data-nosnippet>621</a>    /// appear first.
-<a href=#622 id=622 data-nosnippet>622</a>    ///
-<a href=#623 id=623 data-nosnippet>623</a>    /// Convenience for [`order_by`](Self::order_by) with [`Path::desc`].
-<a href=#624 id=624 data-nosnippet>624</a>    /// `field` must be a path rooted at this query's model `M`.
-<a href=#625 id=625 data-nosnippet>625</a>    ///
-<a href=#626 id=626 data-nosnippet>626</a>    /// # Examples
-<a href=#627 id=627 data-nosnippet>627</a>    ///
-<a href=#628 id=628 data-nosnippet>628</a>    /// ```
-<a href=#629 id=629 data-nosnippet>629</a>    /// # #[derive(Debug, toasty::Model)]
-<a href=#630 id=630 data-nosnippet>630</a>    /// # struct User {
-<a href=#631 id=631 data-nosnippet>631</a>    /// #     #[key]
-<a href=#632 id=632 data-nosnippet>632</a>    /// #     id: i64,
-<a href=#633 id=633 data-nosnippet>633</a>    /// #     name: String,
-<a href=#634 id=634 data-nosnippet>634</a>    /// # }
-<a href=#635 id=635 data-nosnippet>635</a>    /// use toasty::stmt::{List, Query};
-<a href=#636 id=636 data-nosnippet>636</a>    ///
-<a href=#637 id=637 data-nosnippet>637</a>    /// let q = Query::&lt;List&lt;User&gt;&gt;::all().latest_by(User::fields().id());
-<a href=#638 id=638 data-nosnippet>638</a>    /// ```
-<a href=#639 id=639 data-nosnippet>639</a>    </span><span class="kw">pub fn </span>latest_by&lt;U&gt;(<span class="self">self</span>, field: Path&lt;M, U&gt;) -&gt; <span class="self">Self </span>{
-<a href=#640 id=640 data-nosnippet>640</a>        <span class="self">self</span>.order_by(field.desc())
-<a href=#641 id=641 data-nosnippet>641</a>    }
-<a href=#642 id=642 data-nosnippet>642</a>}
-<a href=#643 id=643 data-nosnippet>643</a>
-<a href=#644 id=644 data-nosnippet>644</a><span class="kw">impl</span>&lt;T&gt; IntoStatement <span class="kw">for </span>Query&lt;T&gt; {
-<a href=#645 id=645 data-nosnippet>645</a>    <span class="kw">type </span>Returning = T;
-<a href=#646 id=646 data-nosnippet>646</a>
-<a href=#647 id=647 data-nosnippet>647</a>    <span class="kw">fn </span>into_statement(<span class="self">self</span>) -&gt; Statement&lt;T&gt; {
-<a href=#648 id=648 data-nosnippet>648</a>        Statement::from_untyped_stmt(<span class="self">self</span>.untyped.into())
-<a href=#649 id=649 data-nosnippet>649</a>    }
-<a href=#650 id=650 data-nosnippet>650</a>}
-<a href=#651 id=651 data-nosnippet>651</a>
-<a href=#652 id=652 data-nosnippet>652</a><span class="kw">impl</span>&lt;T&gt; IntoStatement <span class="kw">for </span><span class="kw-2">&amp;</span>Query&lt;T&gt; {
-<a href=#653 id=653 data-nosnippet>653</a>    <span class="kw">type </span>Returning = T;
-<a href=#654 id=654 data-nosnippet>654</a>
-<a href=#655 id=655 data-nosnippet>655</a>    <span class="kw">fn </span>into_statement(<span class="self">self</span>) -&gt; Statement&lt;T&gt; {
-<a href=#656 id=656 data-nosnippet>656</a>        Statement::from_untyped_stmt(<span class="self">self</span>.clone().untyped.into())
-<a href=#657 id=657 data-nosnippet>657</a>    }
-<a href=#658 id=658 data-nosnippet>658</a>}
-<a href=#659 id=659 data-nosnippet>659</a>
-<a href=#660 id=660 data-nosnippet>660</a><span class="kw">impl</span>&lt;T&gt; Clone <span class="kw">for </span>Query&lt;T&gt; {
-<a href=#661 id=661 data-nosnippet>661</a>    <span class="kw">fn </span>clone(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="self">Self </span>{
-<a href=#662 id=662 data-nosnippet>662</a>        <span class="self">Self </span>{
-<a href=#663 id=663 data-nosnippet>663</a>            untyped: <span class="self">self</span>.untyped.clone(),
-<a href=#664 id=664 data-nosnippet>664</a>            _p: PhantomData,
-<a href=#665 id=665 data-nosnippet>665</a>        }
-<a href=#666 id=666 data-nosnippet>666</a>    }
-<a href=#667 id=667 data-nosnippet>667</a>}
+<a href=#620 id=620 data-nosnippet>620</a>    <span class="doccomment">/// Create a query that selects all records of `M`.
+<a href=#621 id=621 data-nosnippet>621</a>    ///
+<a href=#622 id=622 data-nosnippet>622</a>    /// # Examples
+<a href=#623 id=623 data-nosnippet>623</a>    ///
+<a href=#624 id=624 data-nosnippet>624</a>    /// ```
+<a href=#625 id=625 data-nosnippet>625</a>    /// # #[derive(Debug, toasty::Model)]
+<a href=#626 id=626 data-nosnippet>626</a>    /// # struct User {
+<a href=#627 id=627 data-nosnippet>627</a>    /// #     #[key]
+<a href=#628 id=628 data-nosnippet>628</a>    /// #     id: i64,
+<a href=#629 id=629 data-nosnippet>629</a>    /// #     name: String,
+<a href=#630 id=630 data-nosnippet>630</a>    /// # }
+<a href=#631 id=631 data-nosnippet>631</a>    /// use toasty::stmt::{List, Query};
+<a href=#632 id=632 data-nosnippet>632</a>    ///
+<a href=#633 id=633 data-nosnippet>633</a>    /// let q = Query::&lt;List&lt;User&gt;&gt;::all();
+<a href=#634 id=634 data-nosnippet>634</a>    /// ```
+<a href=#635 id=635 data-nosnippet>635</a>    </span><span class="kw">pub fn </span>all() -&gt; <span class="self">Self </span>{
+<a href=#636 id=636 data-nosnippet>636</a>        <span class="kw">let </span>filter = stmt::Expr::Value(Value::from_bool(<span class="bool-val">true</span>));
+<a href=#637 id=637 data-nosnippet>637</a>        <span class="kw">let </span><span class="kw-2">mut </span>query = stmt::Query::new_select(M::id(), filter);
+<a href=#638 id=638 data-nosnippet>638</a>        query.single = <span class="bool-val">false</span>;
+<a href=#639 id=639 data-nosnippet>639</a>        <span class="self">Self</span>::from_untyped(query)
+<a href=#640 id=640 data-nosnippet>640</a>    }
+<a href=#641 id=641 data-nosnippet>641</a>
+<a href=#642 id=642 data-nosnippet>642</a>    <span class="doccomment">/// Sort this query so the most recently inserted records on `field`
+<a href=#643 id=643 data-nosnippet>643</a>    /// appear first.
+<a href=#644 id=644 data-nosnippet>644</a>    ///
+<a href=#645 id=645 data-nosnippet>645</a>    /// Convenience for [`order_by`](Self::order_by) with [`Path::desc`].
+<a href=#646 id=646 data-nosnippet>646</a>    /// `field` must be a path rooted at this query's model `M`.
+<a href=#647 id=647 data-nosnippet>647</a>    ///
+<a href=#648 id=648 data-nosnippet>648</a>    /// # Examples
+<a href=#649 id=649 data-nosnippet>649</a>    ///
+<a href=#650 id=650 data-nosnippet>650</a>    /// ```
+<a href=#651 id=651 data-nosnippet>651</a>    /// # #[derive(Debug, toasty::Model)]
+<a href=#652 id=652 data-nosnippet>652</a>    /// # struct User {
+<a href=#653 id=653 data-nosnippet>653</a>    /// #     #[key]
+<a href=#654 id=654 data-nosnippet>654</a>    /// #     id: i64,
+<a href=#655 id=655 data-nosnippet>655</a>    /// #     name: String,
+<a href=#656 id=656 data-nosnippet>656</a>    /// # }
+<a href=#657 id=657 data-nosnippet>657</a>    /// use toasty::stmt::{List, Query};
+<a href=#658 id=658 data-nosnippet>658</a>    ///
+<a href=#659 id=659 data-nosnippet>659</a>    /// let q = Query::&lt;List&lt;User&gt;&gt;::all().latest_by(User::fields().id());
+<a href=#660 id=660 data-nosnippet>660</a>    /// ```
+<a href=#661 id=661 data-nosnippet>661</a>    </span><span class="kw">pub fn </span>latest_by&lt;U&gt;(<span class="self">self</span>, field: Path&lt;M, U&gt;) -&gt; <span class="self">Self </span>{
+<a href=#662 id=662 data-nosnippet>662</a>        <span class="self">self</span>.order_by(field.desc())
+<a href=#663 id=663 data-nosnippet>663</a>    }
+<a href=#664 id=664 data-nosnippet>664</a>}
+<a href=#665 id=665 data-nosnippet>665</a>
+<a href=#666 id=666 data-nosnippet>666</a><span class="kw">impl</span>&lt;T&gt; IntoStatement <span class="kw">for </span>Query&lt;T&gt; {
+<a href=#667 id=667 data-nosnippet>667</a>    <span class="kw">type </span>Returning = T;
 <a href=#668 id=668 data-nosnippet>668</a>
-<a href=#669 id=669 data-nosnippet>669</a><span class="kw">impl</span>&lt;T&gt; fmt::Debug <span class="kw">for </span>Query&lt;T&gt; {
-<a href=#670 id=670 data-nosnippet>670</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, fmt: <span class="kw-2">&amp;mut </span>fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; fmt::Result {
-<a href=#671 id=671 data-nosnippet>671</a>        <span class="self">self</span>.untyped.fmt(fmt)
-<a href=#672 id=672 data-nosnippet>672</a>    }
-<a href=#673 id=673 data-nosnippet>673</a>}
+<a href=#669 id=669 data-nosnippet>669</a>    <span class="kw">fn </span>into_statement(<span class="self">self</span>) -&gt; Statement&lt;T&gt; {
+<a href=#670 id=670 data-nosnippet>670</a>        Statement::from_untyped_stmt(<span class="self">self</span>.untyped.into())
+<a href=#671 id=671 data-nosnippet>671</a>    }
+<a href=#672 id=672 data-nosnippet>672</a>}
+<a href=#673 id=673 data-nosnippet>673</a>
+<a href=#674 id=674 data-nosnippet>674</a><span class="kw">impl</span>&lt;T&gt; IntoStatement <span class="kw">for </span><span class="kw-2">&amp;</span>Query&lt;T&gt; {
+<a href=#675 id=675 data-nosnippet>675</a>    <span class="kw">type </span>Returning = T;
+<a href=#676 id=676 data-nosnippet>676</a>
+<a href=#677 id=677 data-nosnippet>677</a>    <span class="kw">fn </span>into_statement(<span class="self">self</span>) -&gt; Statement&lt;T&gt; {
+<a href=#678 id=678 data-nosnippet>678</a>        Statement::from_untyped_stmt(<span class="self">self</span>.clone().untyped.into())
+<a href=#679 id=679 data-nosnippet>679</a>    }
+<a href=#680 id=680 data-nosnippet>680</a>}
+<a href=#681 id=681 data-nosnippet>681</a>
+<a href=#682 id=682 data-nosnippet>682</a><span class="kw">impl</span>&lt;T&gt; Clone <span class="kw">for </span>Query&lt;T&gt; {
+<a href=#683 id=683 data-nosnippet>683</a>    <span class="kw">fn </span>clone(<span class="kw-2">&amp;</span><span class="self">self</span>) -&gt; <span class="self">Self </span>{
+<a href=#684 id=684 data-nosnippet>684</a>        <span class="self">Self </span>{
+<a href=#685 id=685 data-nosnippet>685</a>            untyped: <span class="self">self</span>.untyped.clone(),
+<a href=#686 id=686 data-nosnippet>686</a>            _p: PhantomData,
+<a href=#687 id=687 data-nosnippet>687</a>        }
+<a href=#688 id=688 data-nosnippet>688</a>    }
+<a href=#689 id=689 data-nosnippet>689</a>}
+<a href=#690 id=690 data-nosnippet>690</a>
+<a href=#691 id=691 data-nosnippet>691</a><span class="kw">impl</span>&lt;T&gt; fmt::Debug <span class="kw">for </span>Query&lt;T&gt; {
+<a href=#692 id=692 data-nosnippet>692</a>    <span class="kw">fn </span>fmt(<span class="kw-2">&amp;</span><span class="self">self</span>, fmt: <span class="kw-2">&amp;mut </span>fmt::Formatter&lt;<span class="lifetime">'_</span>&gt;) -&gt; fmt::Result {
+<a href=#693 id=693 data-nosnippet>693</a>        <span class="self">self</span>.untyped.fmt(fmt)
+<a href=#694 id=694 data-nosnippet>694</a>    }
+<a href=#695 id=695 data-nosnippet>695</a>}
 </code></pre></div></section></main></body></html>
