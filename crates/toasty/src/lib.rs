@@ -86,6 +86,9 @@
 //! - [`#[derive(Embed)]`](derive@Embed) — generates the
 //!   [`Embed`](schema::Embed) impl for a type whose fields are stored inline
 //!   in a parent model's table.
+//! - [`#[derive(IntoValue)]`](derive@IntoValue) — generates `From` conversions
+//!   into [`stmt::Value`] for a unit enum so it can be bound in [`sql`]
+//!   statements and queries.
 //!
 //! # Feature flags
 //!
@@ -158,7 +161,7 @@ pub mod sql;
 
 #[cfg(feature = "migration")]
 pub use toasty_macros::embed_migrations;
-pub use toasty_macros::{Embed, Model, create, query, update};
+pub use toasty_macros::{Embed, IntoValue, Model, create, query, update};
 
 pub use toasty_core::{Error, Result, schema::app::ModelSet};
 

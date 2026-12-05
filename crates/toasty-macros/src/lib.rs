@@ -1443,6 +1443,49 @@ pub fn derive_embed(input: TokenStream) -> TokenStream {
     }
 }
 
+/// Derives `From<Self>` and `From<&Self>` for [`toasty::stmt::Value`] on an
+/// enum with unit variants.
+///
+/// `IntoValue` uses the same discriminant rules as [`#[derive(Embed)]`](derive_embed),
+/// including `#[column(rename_all = "...")]`, `#[column(variant = ...)]`, and
+/// integer `#[column(type = ...)]` attributes. Derive it alongside `Embed` to
+/// pass enum values or references directly to `toasty::sql::statement` and
+/// `toasty::sql::query`.
+///
+/// # Examples
+///
+/// ```
+/// #[derive(toasty::Embed, toasty::IntoValue)]
+/// #[column(rename_all = "kebab-case")]
+/// enum Status {
+///     InProgress,
+///     Done,
+/// }
+///
+/// let status = Status::InProgress;
+/// assert_eq!(toasty::stmt::Value::from(&status), "in-progress");
+/// let _query = toasty::sql::query("SELECT id FROM tasks WHERE status = ?1")
+///     .bind(status);
+/// ```
+///
+/// Data-carrying variants and structs are rejected at compile time:
+///
+/// ```compile_fail
+/// #[derive(toasty::IntoValue)]
+/// enum Contact {
+///     Email { address: String },
+/// }
+/// ```
+///
+/// [`toasty::stmt::Value`]: https://docs.rs/toasty/latest/toasty/stmt/enum.Value.html
+#[proc_macro_derive(IntoValue, attributes(column))]
+pub fn derive_into_value(input: TokenStream) -> TokenStream {
+    match model::generate_into_value(input.into()) {
+        Ok(output) => output.into(),
+        Err(e) => e.to_compile_error().into(),
+    }
+}
+
 /// Builds a query using the Toasty query language. The macro expands into
 /// the equivalent method-chain calls on the query builder API. It does
 /// not execute the query — chain `.exec(&mut db).await?` on the result to run
