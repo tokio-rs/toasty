@@ -82,6 +82,10 @@ pub struct Capability {
     /// `unsupported_feature` before anything is written.
     pub bounded_delete: bool,
 
+    /// SQL: whether the backend renders `ORDER BY` / `LIMIT` on a
+    /// single-table `DELETE` natively.
+    pub native_delete_limit: bool,
+
     /// Whether the driver reports the exact number of rows a single-table
     /// delete removed directly, excluding rows changed by triggers or
     /// foreign-key actions.
@@ -619,6 +623,12 @@ impl Capability {
             ));
         }
 
+        if self.native_delete_limit && !self.bounded_delete {
+            return Err(crate::Error::invalid_driver_configuration(
+                "native_delete_limit is true but bounded_delete is false",
+            ));
+        }
+
         if self.glob_starts_with && !self.native_starts_with {
             return Err(crate::Error::invalid_driver_configuration(
                 "glob_starts_with is true but native_starts_with is false",
@@ -712,6 +722,7 @@ impl Capability {
         schema_comments: SchemaComments::UNSUPPORTED,
         cte_with_update: false,
         bounded_delete: true,
+        native_delete_limit: false,
         delete_count: true,
         select_for_update: false,
         returning_from_insert: true,
@@ -890,6 +901,7 @@ impl Capability {
         driver_name: "MySQL",
         cte_with_update: false,
         bounded_delete: true,
+        native_delete_limit: true,
         delete_count: true,
         sql: Some(Dialect::Mysql),
         sql_placeholder: Some(SqlPlaceholder::QuestionMark),
@@ -994,6 +1006,7 @@ impl Capability {
         schema_comments: SchemaComments::UNSUPPORTED,
         cte_with_update: false,
         bounded_delete: false,
+        native_delete_limit: false,
         delete_count: false,
         select_for_update: false,
         returning_from_insert: false,
