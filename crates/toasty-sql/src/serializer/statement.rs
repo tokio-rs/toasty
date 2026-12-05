@@ -343,8 +343,7 @@ impl ToSql for &stmt::Delete {
         );
 
         // A bounded delete reaches the serializer with `ORDER BY` / `LIMIT`
-        // only on backends with a native single-table delete limit (MySQL,
-        // MariaDB). Elsewhere the engine's legalization moved the bound into
+        // only on backends with `Capability::native_delete_limit`. Elsewhere the engine's legalization moved the bound into
         // a primary-key subquery in the filter.
         debug_assert!(
             self.limit.is_some() || self.order_by.is_none(),

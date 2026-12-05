@@ -3,7 +3,7 @@
 
 use crate::prelude::*;
 use toasty_core::{
-    driver::{Dialect, Operation},
+    driver::Operation,
     stmt::{Expr, Statement},
 };
 
@@ -24,9 +24,9 @@ pub async fn bounded_delete_unit_exec(t: &mut Test) -> Result<()> {
     Ok(())
 }
 
-/// A bounded delete is sent as exactly one driver statement. MySQL and MariaDB
-/// render the bound natively; other backends carry it in a primary-key
-/// subquery.
+/// A bounded delete is sent as exactly one driver statement. Backends with
+/// `native_delete_limit` render the bound directly; others carry it in a
+/// primary-key subquery.
 #[driver_test(requires(bounded_delete), scenario(crate::scenarios::user_with_age))]
 pub async fn bounded_delete_is_one_statement(t: &mut Test) -> Result<()> {
     let mut db = setup(t).await;
@@ -47,7 +47,7 @@ pub async fn bounded_delete_is_one_statement(t: &mut Test) -> Result<()> {
     let (op, _) = t.log().pop();
     assert!(t.log().is_empty(), "expected exactly one driver operation");
 
-    if matches!(t.capability().sql, Some(Dialect::Mysql | Dialect::MariaDb)) {
+    if t.capability().native_delete_limit {
         assert_struct!(op, Operation::QuerySql({
             stmt: Statement::Delete({
                 limit: Some(_),

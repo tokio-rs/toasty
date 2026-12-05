@@ -2,10 +2,8 @@
 //! backends without a native delete limit.
 //!
 //! A bounded delete carries `ORDER BY` / `LIMIT` on the `DELETE` itself.
-//! MySQL and MariaDB render that natively (`DELETE ... ORDER BY ... LIMIT n`).
-//! PostgreSQL has no delete limit, and SQLite's depends on the optional
-//! `SQLITE_ENABLE_UPDATE_DELETE_LIMIT` build flag. For those backends the
-//! bound moves into a same-statement subquery that selects at most `n`
+//! Backends with [`Capability::native_delete_limit`] render that directly
+//! (`DELETE ... ORDER BY ... LIMIT n`). For the rest the bound moves into a same-statement subquery that selects at most `n`
 //! complete primary keys:
 //!
 //! ```sql
@@ -18,18 +16,14 @@
 //! subquery is only deleted if its row still matches. Every primary-key
 //! column takes part, so the subquery identifies at most `n` rows.
 
-use toasty_core::{
-    driver::{Capability, Dialect},
-    schema::Schema,
-    stmt,
-};
+use toasty_core::{driver::Capability, schema::Schema, stmt};
 
 pub(super) fn statement(schema: &Schema, capability: &Capability, stmt: &mut stmt::Statement) {
     let stmt::Statement::Delete(delete) = stmt else {
         return;
     };
 
-    if delete.limit.is_none() || native_delete_limit(capability) {
+    if delete.limit.is_none() || capability.native_delete_limit {
         return;
     }
 
@@ -65,10 +59,4 @@ pub(super) fn statement(schema: &Schema, capability: &Capability, stmt: &mut stm
     keys.limit = delete.limit.take();
 
     delete.filter = stmt::Filter::and(delete.filter.take(), stmt::Expr::in_subquery(key, keys));
-}
-
-/// Whether the backend renders `ORDER BY` / `LIMIT` on a single-table
-/// `DELETE` directly.
-fn native_delete_limit(capability: &Capability) -> bool {
-    matches!(capability.sql, Some(Dialect::Mysql | Dialect::MariaDb))
 }
