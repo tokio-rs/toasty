@@ -97,6 +97,33 @@ toasty::sql::statement(
 .await?;
 ```
 
+### Binding embedded enums
+
+Derive `toasty::IntoValue` alongside `toasty::Embed` on an enum with unit
+variants. Both `.bind()` and `.bind_typed()` then accept an enum value or a
+reference to it and encode its configured string label or integer discriminant.
+An enum that already implements `Into<Value>` manually can omit `IntoValue` and
+pass values to `.bind()` directly.
+
+```rust,ignore
+#[derive(toasty::Embed, toasty::IntoValue)]
+enum Status {
+    #[column(variant = "open")]
+    Todo,
+    Done,
+}
+
+let tasks = toasty::sql::query("SELECT id FROM tasks WHERE status = ?1")
+    .bind(Status::Todo)
+    .exec(&mut db)
+    .await?;
+```
+
+On PostgreSQL, `.bind()` sends string labels as `text`. When comparing against a
+native enum column, cast the placeholder in SQL (for example,
+`WHERE status = $1::status`) or pass the column's `db::Type::Enum` to
+`.bind_typed()`.
+
 ## Decoding query results
 
 By default, `query(...).exec(...)` asks the driver to infer result value types
