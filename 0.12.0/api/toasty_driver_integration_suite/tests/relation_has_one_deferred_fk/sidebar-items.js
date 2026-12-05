@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"mod":["has_one_with_deferred_fk"]};

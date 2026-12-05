@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["Flavor","MigrationPrefixStyle"],"fn":["run","run_from"],"struct":["Config","Features","MigrationConfig","Project"]};

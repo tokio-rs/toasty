@@ -1,0 +1,1 @@
+window.SIDEBAR_ITEMS = {"enum":["AutoVacuum","JournalMode","LockingMode","Synchronous"],"struct":["Connection","Sqlite"]};
