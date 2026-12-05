@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0](https://github.com/tokio-rs/toasty/compare/toasty-macros-v0.11.0...toasty-macros-v0.12.0) - 2026-12-05
+
+### Added
+
+- [**breaking**] add database schema comments ([#1132](https://github.com/tokio-rs/toasty/pull/1132))
+- support limit in includes ([#1122](https://github.com/tokio-rs/toasty/pull/1122))
+
+### Fixed
+
+- *(macros)* [**breaking**] only generate get_by_* for field sets covering a unique index ([#1357](https://github.com/tokio-rs/toasty/pull/1357))
+- *(macros)* avoid underscore-item lints in generated field checks ([#1319](https://github.com/tokio-rs/toasty/pull/1319))
+- *(macros)* reject mismatched belongs_to key types in embedded enums ([#1277](https://github.com/tokio-rs/toasty/pull/1277))
+
+### Other
+
+- *(deps)* update all non-major dependencies ([#1273](https://github.com/tokio-rs/toasty/pull/1273))
 ## [0.11.0](https://github.com/tokio-rs/toasty/compare/toasty-macros-v0.10.0...toasty-macros-v0.11.0) - 2026-09-24
 
 ### Added

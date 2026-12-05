@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0](https://github.com/tokio-rs/toasty/compare/toasty-cli-v0.11.0...toasty-cli-v0.12.0) - 2026-12-05
+
+### Added
+
+- [**breaking**] add database schema comments ([#1132](https://github.com/tokio-rs/toasty/pull/1132))
+- *(cli)* [**breaking**] ship toasty-cli as a standalone binary ([#1157](https://github.com/tokio-rs/toasty/pull/1157))
 ## [0.10.0](https://github.com/tokio-rs/toasty/compare/toasty-cli-v0.9.0...toasty-cli-v0.10.0) - 2026-08-11
 
 - Internal improvements only.
