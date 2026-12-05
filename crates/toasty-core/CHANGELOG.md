@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0](https://github.com/tokio-rs/toasty/compare/toasty-core-v0.11.0...toasty-core-v0.12.0) - 2026-12-05
+
+### Added
+
+- support bounded and counted deletes ([#1364](https://github.com/tokio-rs/toasty/pull/1364))
+- [**breaking**] add database schema comments ([#1132](https://github.com/tokio-rs/toasty/pull/1132))
+- *(cli)* [**breaking**] ship toasty-cli as a standalone binary ([#1157](https://github.com/tokio-rs/toasty/pull/1157))
+- let a read-only plan run without interactive transactions ([#1302](https://github.com/tokio-rs/toasty/pull/1302))
+
+### Fixed
+
+- *(engine)* keep empty selects as false-filter selects instead of empty VALUES ([#1359](https://github.com/tokio-rs/toasty/pull/1359))
+- *(sqlite)* store auto-increment integer keys at their full width ([#1339](https://github.com/tokio-rs/toasty/pull/1339))
+- *(core)* split migration breakpoints regardless of line ending ([#1311](https://github.com/tokio-rs/toasty/pull/1311))
+- *(engine)* exclude absent keys from relation membership ([#1271](https://github.com/tokio-rs/toasty/pull/1271))
+
+### Other
+
+- *(engine)* gate native delete limit on a capability ([#1366](https://github.com/tokio-rs/toasty/pull/1366))
+- update jiff to 1.0 ([#1365](https://github.com/tokio-rs/toasty/pull/1365))
+- *(core)* track aggregation as Select::group_by ([#1361](https://github.com/tokio-rs/toasty/pull/1361))
+- remove direct dependency on sql-core ([#1344](https://github.com/tokio-rs/toasty/pull/1344))
+- bind PostgreSQL batch inserts as unnest arrays ([#1103](https://github.com/tokio-rs/toasty/pull/1103))
 ## [0.11.0](https://github.com/tokio-rs/toasty/compare/toasty-core-v0.10.0...toasty-core-v0.11.0) - 2026-09-24
 
 ### Added
