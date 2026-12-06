@@ -2,9 +2,9 @@
 
 [Turso] is a SQLite-compatible database engine with native async I/O.
 Toasty's Turso driver speaks the same SQL dialect as the
-[SQLite driver](./sqlite.md) and supports the same Rust types and
-queries. The differences from SQLite cover four areas: connection
-pooling against an in-memory database, an opt-in concurrent-writes
+[SQLite driver](./sqlite.md), but supports more Rust types and
+queries. The differences from SQLite cover five areas: additional types,
+connection pooling against an in-memory database, an opt-in concurrent-writes
 mode that uses Turso's MVCC journal, toggles for Turso's experimental
 engine features, and optional remote sync (Turso Cloud or
 `tursodb --sync-server`).
@@ -67,6 +67,13 @@ The Turso driver uses the same type mapping and SQL serializer as the
 [SQLite driver](./sqlite.md) — see that chapter for the column-type
 table and notes on UUIDs as `BLOB`, ISO 8601 temporal types, decimals
 stored as `TEXT`, and targeted [`upsert_by_*`](./upserting-records.md).
+
+Turso also natively supports the following extra types:
+
+| Rust type | SQLite column type |
+|---|---|
+| `Json<T>` | `json` |
+
 The list of Turso-specific behaviors below is everything that differs from the
 SQLite chapter.
 
