@@ -36,7 +36,7 @@
             const path_to_root = "";
             const default_light_theme = "light";
             const default_dark_theme = "navy";
-            window.path_to_searchindex_js = "searchindex-f0331875.js";
+            window.path_to_searchindex_js = "searchindex-bc44675d.js";
         </script>
         <!-- Start loading toc.js asap -->
         <script src="toc-bc94c3fa.js"></script>
@@ -9849,9 +9849,9 @@ connection regardless of <code>max_pool_size</code>.</p>
 <h1 id="turso"><a class="header" href="#turso">Turso</a></h1>
 <p><a href="https://turso.tech/">Turso</a> is a SQLite-compatible database engine with native async I/O.
 Toasty’s Turso driver speaks the same SQL dialect as the
-<a href="#sqlite">SQLite driver</a> and supports the same Rust types and
-queries. The differences from SQLite cover four areas: connection
-pooling against an in-memory database, an opt-in concurrent-writes
+<a href="#sqlite">SQLite driver</a>, but supports more Rust types and
+queries. The differences from SQLite cover five areas: additional types,
+connection pooling against an in-memory database, an opt-in concurrent-writes
 mode that uses Turso’s MVCC journal, toggles for Turso’s experimental
 engine features, and optional remote sync (Turso Cloud or
 <code>tursodb --sync-server</code>).</p>
@@ -9897,8 +9897,19 @@ options like <code>concurrent_writes()</code>, remote sync, or any of the
 <p>The Turso driver uses the same type mapping and SQL serializer as the
 <a href="#sqlite">SQLite driver</a> — see that chapter for the column-type
 table and notes on UUIDs as <code>BLOB</code>, ISO 8601 temporal types, decimals
-stored as <code>TEXT</code>, and targeted <a href="#upserting-records"><code>upsert_by_*</code></a>.
-The list of Turso-specific behaviors below is everything that differs from the
+stored as <code>TEXT</code>, and targeted <a href="#upserting-records"><code>upsert_by_*</code></a>.</p>
+<p>Turso also natively supports the following extra types:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Rust type</th><th>SQLite column type</th></tr>
+</thead>
+<tbody>
+<tr><td><code>Json&lt;T&gt;</code></td><td><code>json</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>The list of Turso-specific behaviors below is everything that differs from the
 SQLite chapter.</p>
 <h2 id="in-memory-databases-share-state-across-the-pool"><a class="header" href="#in-memory-databases-share-state-across-the-pool">In-memory databases share state across the pool</a></h2>
 <p>Unlike the SQLite driver — which caps the pool at one connection
