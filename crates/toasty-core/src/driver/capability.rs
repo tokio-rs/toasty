@@ -993,6 +993,7 @@ impl Capability {
     pub const TURSO: Self = Self {
         driver_name: "Turso",
         test_connection_pool: true,
+        native_json: true,
         ..Self::SQLITE
     };
 
