@@ -117,21 +117,21 @@ impl MySQL {
         if !url.has_scheme(scheme) {
             return Err(toasty_core::Error::invalid_connection_url(format!(
                 "connection url does not have a `{scheme}` scheme; url={}",
-                url.as_str()
+                url.redact_password()
             )));
         }
 
         url.host()?.ok_or_else(|| {
             toasty_core::Error::invalid_connection_url(format!(
                 "missing host in connection URL; url={}",
-                url.as_str()
+                url.redact_password()
             ))
         })?;
 
         if url.path().is_empty() {
             return Err(toasty_core::Error::invalid_connection_url(format!(
                 "no database specified - missing path in connection URL; url={}",
-                url.as_str()
+                url.redact_password()
             )));
         }
 
@@ -591,6 +591,37 @@ impl toasty_core::driver::Connection for Connection {
                 self.valid.set(false);
                 Err(toasty_core::Error::connection_lost(error))
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn url_errors_mask_the_password() {
+        for (url, message) in [
+            (
+                "postgresql://admin:FAKETOKEN@localhost/db",
+                "connection url does not have a `mysql` scheme; \
+                 url=postgresql://admin:***@localhost/db",
+            ),
+            (
+                "mysql://admin@/db?password=FAKETOKEN",
+                "missing host in connection URL; url=mysql://admin@/db?password=***",
+            ),
+            (
+                "mysql://admin:FAKETOKEN@localhost",
+                "no database specified - missing path in connection URL; \
+                 url=mysql://admin:***@localhost",
+            ),
+        ] {
+            let err = MySQL::new(url).unwrap_err();
+            assert_eq!(
+                err.to_string(),
+                format!("invalid connection URL: {message}")
+            );
         }
     }
 }

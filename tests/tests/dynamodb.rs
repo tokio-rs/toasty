@@ -105,6 +105,7 @@ toasty_driver_integration_suite::generate_driver_tests!(DynamoDbSetup::new(),
     transaction_lock_mode: false,
     bounded_delete: false,
     delete_count: false,
+    savepoints: false,
 );
 
 #[test]

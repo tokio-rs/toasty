@@ -1,4 +1,4 @@
-use super::{ColumnDef, Name, Statement};
+use super::{ColumnDef, DdlOptions, Name, Statement};
 
 use toasty_core::{driver::Capability, schema::db::Column};
 
@@ -19,7 +19,12 @@ impl Statement {
         column: &Column,
         capability: &Capability,
     ) -> Self {
-        let mut column_def = ColumnDef::from_schema(column, &capability.storage_types, capability);
+        let mut column_def = ColumnDef::from_schema(
+            column,
+            &capability.storage_types,
+            capability,
+            &DdlOptions::default(),
+        );
         column_def.comment = column.comment.clone();
 
         SetColumnComment {

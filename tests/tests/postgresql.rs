@@ -248,6 +248,59 @@ async fn search_path_via_url_options() {
         .expect("failed to drop schema");
 }
 
+/// A raw-SQL `ROLLBACK TO SAVEPOINT` undoes a failed statement, so the
+/// transaction still commits. MySQL cannot run `SAVEPOINT` as a prepared
+/// statement, so this test is not in the shared suite.
+#[tokio::test]
+async fn raw_rollback_to_savepoint_after_failed_statement_keeps_commit() {
+    #[derive(Debug, toasty::Model)]
+    struct RawSavepointItem {
+        #[key]
+        id: i64,
+    }
+
+    let url = std::env::var("TOASTY_TEST_POSTGRES_URL")
+        .unwrap_or_else(|_| "postgresql://localhost:5432/toasty_test".to_string());
+    let prefix = format!("raw_savepoint_{}_", std::process::id());
+    let mut builder = toasty::Db::builder();
+    builder
+        .models(toasty::models!(RawSavepointItem))
+        .table_name_prefix(&prefix);
+    let mut db = builder.connect(&url).await.expect("connect failed");
+    db.push_schema().await.expect("push_schema failed");
+
+    let mut tx = db.transaction().await.unwrap();
+    RawSavepointItem::create()
+        .id(1)
+        .exec(&mut tx)
+        .await
+        .unwrap();
+    toasty::sql::statement("SAVEPOINT raw")
+        .exec(&mut tx)
+        .await
+        .unwrap();
+    assert!(
+        RawSavepointItem::create()
+            .id(1)
+            .exec(&mut tx)
+            .await
+            .is_err()
+    );
+    toasty::sql::statement("ROLLBACK TO SAVEPOINT raw")
+        .exec(&mut tx)
+        .await
+        .unwrap();
+    tx.commit().await.expect("commit failed");
+
+    let items = RawSavepointItem::all().exec(&mut db).await.unwrap();
+    assert_eq!(items.len(), 1);
+
+    toasty::sql::statement(format!("DROP TABLE \"{prefix}raw_savepoint_items\""))
+        .exec(&mut db)
+        .await
+        .unwrap();
+}
+
 /// Connectivity smoke test for Unix-domain sockets (regression for #984).
 ///
 /// The driver must accept libpq-style `?host=/path` URLs so the
@@ -266,4 +319,101 @@ async fn connect_via_unix_socket() {
         .connect(&url)
         .await
         .expect("PostgreSQL connection over Unix-domain socket failed");
+}
+
+/// The password provider runs once for every connection the pool opens
+/// (first, growth, replacement after the lifetime cap), never on reuse, and
+/// its result replaces the URL password.
+#[tokio::test]
+async fn password_provider_per_connection() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+    use toasty_core::driver::{ConnectContext, Driver};
+
+    // Stay off the suite's database: `reset_db` tests recreate it and end
+    // its connections.
+    let mut admin_url = url::Url::parse(
+        &std::env::var("TOASTY_TEST_POSTGRES_URL")
+            .unwrap_or_else(|_| "postgresql://localhost:5432/toasty_test".to_string()),
+    )
+    .expect("failed to parse admin URL");
+    admin_url.set_path("/postgres");
+    let (admin, connection) = tokio_postgres::connect(admin_url.as_str(), NoTls)
+        .await
+        .expect("failed to connect as admin");
+    tokio::spawn(async move {
+        if let Err(e) = connection.await {
+            eprintln!("connection error: {e}");
+        }
+    });
+
+    let role = format!("password_provider_{}", std::process::id());
+    let password = "provider-password";
+    admin
+        .execute(&format!("DROP ROLE IF EXISTS \"{role}\""), &[])
+        .await
+        .expect("failed to drop leftover role");
+    admin
+        .execute(
+            &format!("CREATE ROLE \"{role}\" WITH LOGIN PASSWORD '{password}'"),
+            &[],
+        )
+        .await
+        .expect("failed to create role");
+
+    let url = format!(
+        "postgresql://{role}:wrong@{}:{}/postgres?password=wrong",
+        admin_url.host_str().unwrap_or("localhost"),
+        admin_url.port().unwrap_or(5432),
+    );
+
+    // Where the server checks passwords, the URL password alone fails, so the
+    // build below proves the provider's password replaces it. A server with
+    // `trust` auth accepts any password; the call counts are still checked.
+    let without_provider = PostgreSQL::new(&url).unwrap();
+    if without_provider
+        .connect(&ConnectContext::default())
+        .await
+        .is_ok()
+    {
+        eprintln!("the server accepts any password; not checking the password replacement");
+    }
+
+    let calls = Arc::new(AtomicUsize::new(0));
+    let driver = PostgreSQL::new(&url).unwrap().password_provider({
+        let calls = calls.clone();
+        move || {
+            calls.fetch_add(1, Ordering::SeqCst);
+            async move { Ok::<_, std::io::Error>(password.to_string()) }
+        }
+    });
+    let lifetime = Duration::from_secs(2);
+    let db = toasty::Db::builder()
+        .max_pool_size(2)
+        .pool_health_check_interval(None)
+        .pool_max_connection_lifetime(Some(lifetime))
+        .build(driver)
+        .await
+        .expect("build with password provider failed");
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "first connection");
+
+    for _ in 0..3 {
+        drop(db.connection().await.expect("reuse failed"));
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "reuse");
+
+    let a = db.connection().await.expect("first checkout failed");
+    let b = db.connection().await.expect("pool growth failed");
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "pool growth");
+    drop((a, b));
+
+    tokio::time::sleep(lifetime + Duration::from_millis(200)).await;
+    drop(db.connection().await.expect("replacement failed"));
+    assert_eq!(calls.load(Ordering::SeqCst), 3, "replacement");
+
+    drop(db);
+    admin
+        .execute(&format!("DROP ROLE IF EXISTS \"{role}\""), &[])
+        .await
+        .expect("failed to drop role");
 }

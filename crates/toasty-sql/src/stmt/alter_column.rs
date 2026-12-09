@@ -1,4 +1,4 @@
-use crate::stmt::ColumnDef;
+use crate::stmt::{ColumnDef, DdlOptions};
 
 use super::Statement;
 
@@ -135,7 +135,17 @@ impl Statement {
         changes: AlterColumnChanges,
         capability: &Capability,
     ) -> Self {
-        let mut column_def = ColumnDef::from_schema(column, &capability.storage_types, capability);
+        Self::alter_column_with(column, changes, capability, &DdlOptions::default())
+    }
+
+    pub(crate) fn alter_column_with(
+        column: &Column,
+        changes: AlterColumnChanges,
+        capability: &Capability,
+        options: &DdlOptions,
+    ) -> Self {
+        let mut column_def =
+            ColumnDef::from_schema(column, &capability.storage_types, capability, options);
         column_def.comment = column.comment.clone();
         AlterColumn {
             id: column.id,
