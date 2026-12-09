@@ -11,7 +11,7 @@ use std::{
     borrow::Cow,
     sync::{
         Arc,
-        atomic::{AtomicU32, Ordering},
+        atomic::{AtomicBool, AtomicU32, Ordering},
     },
     time::Duration,
 };
@@ -20,7 +20,10 @@ use async_trait::async_trait;
 use tempfile::TempDir;
 use toasty_core::{
     Result, Schema,
-    driver::{Capability, ConnectContext, Connection, Driver, ExecResponse, Operation},
+    driver::{
+        Capability, ConnectContext, Connection, Driver, ExecResponse, Operation,
+        operation::Transaction,
+    },
     schema::db::{AppliedMigration, Migration},
 };
 
@@ -33,11 +36,24 @@ struct User {
     age: i64,
 }
 
+#[derive(Debug, toasty::Model)]
+struct Doc {
+    #[key]
+    #[auto]
+    id: u64,
+    name: String,
+    #[version]
+    version: u64,
+}
+
 #[derive(Debug, Default)]
 struct MockState {
     pings: AtomicU32,
     ping_fail_tokens: AtomicU32,
     exec_fail_tokens: AtomicU32,
+    /// While set, every COMMIT and ROLLBACK fails without marking the
+    /// connection invalid.
+    fail_commit_and_rollback: AtomicBool,
     connects: AtomicU32,
 }
 
@@ -107,6 +123,21 @@ impl Connection for MockConnection {
             return Err(toasty_core::Error::connection_lost(std::io::Error::other(
                 "mock exec failure",
             )));
+        }
+        if self.state.fail_commit_and_rollback.load(Ordering::Relaxed)
+            && matches!(
+                op,
+                Operation::Transaction(Transaction::Commit | Transaction::Rollback)
+            )
+        {
+            let what = if matches!(op, Operation::Transaction(Transaction::Commit)) {
+                "commit"
+            } else {
+                "rollback"
+            };
+            return Err(toasty_core::Error::driver_operation_failed(
+                std::io::Error::other(format!("mock {what} failure")),
+            ));
         }
         self.inner.exec(schema, op).await
     }
@@ -543,4 +574,60 @@ async fn lifetime_and_idle_caps_do_not_evict_fresh_connection() {
         connects_before,
         "recycle replaced a connection within both caps",
     );
+}
+
+/// When the engine's COMMIT fails and the ROLLBACK after it fails too, the
+/// transaction may still be open, so the connection is evicted instead of
+/// going back to the pool inside it. Covers the plan transaction and the
+/// read-modify-write transaction.
+#[tokio::test(start_paused = true)]
+async fn failed_rollback_after_failed_commit_evicts_connection() {
+    let driver = MockDriver::new();
+    let state = driver.state();
+    let mut db = toasty::Db::builder()
+        .models(toasty::models!(Doc))
+        .max_pool_size(1)
+        .pool_health_check_interval(None)
+        .build(driver)
+        .await
+        .unwrap();
+    db.push_schema().await.unwrap();
+    let mut doc = toasty::create!(Doc { name: "a" })
+        .exec(&mut db)
+        .await
+        .unwrap();
+    assert_eq!(state.connects.load(Ordering::Relaxed), 1);
+
+    // Two creates run as one plan transaction.
+    state
+        .fail_commit_and_rollback
+        .store(true, Ordering::Relaxed);
+    let res: toasty::Result<(Doc, Doc)> =
+        toasty::batch((Doc::create().name("b"), Doc::create().name("c")))
+            .exec(&mut db)
+            .await;
+    let err = res.unwrap_err();
+    assert!(err.to_string().contains("mock commit failure"), "{err}");
+    state
+        .fail_commit_and_rollback
+        .store(false, Ordering::Relaxed);
+
+    let _: (Doc, Doc) = toasty::batch((Doc::create().name("d"), Doc::create().name("e")))
+        .exec(&mut db)
+        .await
+        .unwrap();
+    assert_eq!(state.connects.load(Ordering::Relaxed), 2);
+
+    // A versioned update runs as a read-modify-write transaction.
+    state
+        .fail_commit_and_rollback
+        .store(true, Ordering::Relaxed);
+    let err = doc.update().name("f").exec(&mut db).await.unwrap_err();
+    assert!(err.to_string().contains("mock commit failure"), "{err}");
+    state
+        .fail_commit_and_rollback
+        .store(false, Ordering::Relaxed);
+
+    doc.update().name("g").exec(&mut db).await.unwrap();
+    assert_eq!(state.connects.load(Ordering::Relaxed), 3);
 }

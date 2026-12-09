@@ -91,7 +91,8 @@ impl Sqlite {
 
         if !url.has_scheme("sqlite") {
             return Err(toasty_core::Error::invalid_connection_url(format!(
-                "connection URL does not have a `sqlite` scheme; url={url_str}"
+                "connection URL does not have a `sqlite` scheme; url={}",
+                url.redact_password()
             )));
         }
 
@@ -597,5 +598,20 @@ impl Connection {
                 .map_err(toasty_core::Error::driver_operation_failed)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn url_error_masks_the_password() {
+        let err = Sqlite::new("postgresql://admin:FAKETOKEN@localhost/db").unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "invalid connection URL: connection URL does not have a `sqlite` scheme; \
+             url=postgresql://admin:***@localhost/db"
+        );
     }
 }

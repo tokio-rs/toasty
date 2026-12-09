@@ -3,7 +3,7 @@ use std::{borrow::Cow, collections::HashSet};
 use toasty_core::{
     driver::{Capability, Dialect},
     schema::{
-        db::{Column, Migration, Schema, Table, TableId, Type, TypeEnum},
+        db::{Column, ColumnId, Migration, Schema, Table, TableId, Type, TypeEnum},
         diff,
     },
 };
@@ -48,6 +48,28 @@ fn is_named_enum_type_only_change(
             Some(TypeEnum { name: Some(b), .. }),
         ) if a == b || renamed_types.contains(&(a.as_str(), b.as_str()))
     )
+}
+
+/// Whether a table keeps its primary key: the same columns in the same order,
+/// apart from column renames. The key is created with the table and keeps
+/// working across these renames, so its index needs no DDL then.
+fn primary_key_unchanged(previous: &Table, next: &Table, columns: &[diff::Column<'_>]) -> bool {
+    let name_after = |id: ColumnId| {
+        columns
+            .iter()
+            .find_map(|item| match item {
+                diff::Column::Alter { previous, next } if previous.id == id => Some(&next.name),
+                _ => None,
+            })
+            .unwrap_or(&previous.columns[id.index].name)
+    };
+    previous.primary_key.columns.len() == next.primary_key.columns.len()
+        && previous
+            .primary_key
+            .columns
+            .iter()
+            .zip(&next.primary_key.columns)
+            .all(|(p, n)| *name_after(*p) == next.columns[n.index].name)
 }
 
 /// Generates the SQL [`Migration`] for a schema diff in the dialect named by
@@ -224,10 +246,17 @@ impl<'a> MigrationStatement<'a> {
                             )
                         });
 
+                    // A kept primary key's index only changes name with the table or
+                    // column; it was never created under that name, so leave it alone.
+                    let same_pk = primary_key_unchanged(previous, next, columns);
+
                     // Drop existing indices before changing columns because they may
                     // reference a column that is being removed or altered.
                     for item in indices.iter() {
                         match item {
+                            diff::Index::Drop(index) if same_pk && index.primary_key => {}
+                            diff::Index::Alter { previous, .. }
+                                if same_pk && previous.primary_key => {}
                             diff::Index::Drop(index) => {
                                 result.push(Self::new(
                                     Statement::drop_index(index),
@@ -278,6 +307,8 @@ impl<'a> MigrationStatement<'a> {
                     // the next schema's column definitions.
                     for item in indices.iter() {
                         match item {
+                            diff::Index::Create(index) if same_pk && index.primary_key => {}
+                            diff::Index::Alter { next, .. } if same_pk && next.primary_key => {}
                             diff::Index::Create(index) => {
                                 result.push(Self::new(
                                     Statement::create_index(index),

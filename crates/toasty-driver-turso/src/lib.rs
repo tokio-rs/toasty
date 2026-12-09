@@ -512,7 +512,8 @@ impl Turso {
 
         if !url.has_scheme("turso") {
             return Err(toasty_core::Error::invalid_connection_url(format!(
-                "connection URL does not have a `turso` scheme; url={url_str}"
+                "connection URL does not have a `turso` scheme; url={}",
+                url.redact_password()
             )));
         }
 
@@ -1721,6 +1722,21 @@ mod sync_tests {
         assert!(
             driver.sync_database().await.is_err(),
             "sync operations must be rejected when the driver is not configured for sync"
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn url_error_masks_the_password() {
+        let err = Turso::new("postgresql://admin:FAKETOKEN@localhost/db").unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "invalid connection URL: connection URL does not have a `turso` scheme; \
+             url=postgresql://admin:***@localhost/db"
         );
     }
 }

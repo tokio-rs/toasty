@@ -57,6 +57,10 @@ struct Exec<'a> {
     /// ReadModifyWrite to decide between savepoints (nested) and its own
     /// BEGIN/COMMIT (standalone).
     in_transaction: bool,
+    /// Set when the engine's own transaction may still be open on the
+    /// connection: its COMMIT failed and so did the ROLLBACK after it. The
+    /// connection task then drops the connection instead of pooling it.
+    discard_connection: &'a mut bool,
 }
 
 impl Engine {
@@ -65,6 +69,7 @@ impl Engine {
         connection: &mut dyn Connection,
         plan: ExecPlan,
         in_transaction: bool,
+        discard_connection: &mut bool,
     ) -> Result<ExecResponse> {
         let ExecPlan {
             plan: logical_plan,
@@ -79,6 +84,7 @@ impl Engine {
             connection,
             vars,
             in_transaction,
+            discard_connection,
         };
 
         // When nested inside an outer transaction use savepoints so the outer
@@ -124,7 +130,24 @@ impl Engine {
 
         if needs_transaction {
             tracing::trace!("committing plan transaction");
-            exec.connection.exec(&self.schema, commit.into()).await?;
+            if let Err(e) = exec.connection.exec(&self.schema, commit.into()).await {
+                // A failed COMMIT can leave the transaction open (SQLite
+                // keeps it after SQLITE_BUSY). Roll back so the connection
+                // returns to the pool in autocommit, or is discarded if the
+                // rollback fails too. Inside an open transaction `commit` is
+                // a savepoint release, whose error is returned without a
+                // rollback.
+                if !in_transaction
+                    && exec
+                        .connection
+                        .exec(&self.schema, rollback.into())
+                        .await
+                        .is_err()
+                {
+                    *exec.discard_connection = true;
+                }
+                return Err(e);
+            }
         }
 
         let response = exec.vars.load(returning).await?;
