@@ -26,7 +26,7 @@ concurrency:
 env:
   # Pinned so a new Rust release cannot break docs builds on its own.
   # Bumped automatically by Renovate; see .github/renovate.json5.
-  RUST_STABLE_VERSION: "1.98.1"
+  RUST_STABLE_VERSION: "1.100.1"
 
 jobs:
   build:
@@ -66,7 +66,7 @@ jobs:
       - name: Install mdBook and mdbook-linkcheck2
         uses: taiki-e/install-action@v2
         with:
-          tool: mdbook@0.5.2,mdbook-linkcheck2
+          tool: mdbook@0.5.4,mdbook-linkcheck2
 
       - name: Build guide
         run: mdbook build docs/guide

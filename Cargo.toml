@@ -103,7 +103,7 @@ aws-sdk-dynamodb = { version = "1.110.0", default-features = false, features = [
     "test-util",
 ] }
 # aws-smithy-json 0.63.0 is incompatible with the Document changes in 1.7.0.
-aws-smithy-types = "=1.9.5"
+aws-smithy-types = "=1.10.0"
 bit-set = "0.11.0"
 by_address = "1.2.1"
 cfg-if = "1.0.4"
@@ -140,7 +140,7 @@ quote = "1.0.45"
 rand = "0.10"
 rust_decimal = "1.41.0"
 bigdecimal = "0.4.10"
-rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "mysql", "mysql-rsa", "time"] }
