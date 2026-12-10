@@ -26,6 +26,7 @@ Guide-level design documents for specific features. Use
 
 - [Design Overview](./design/README.md)
 - [Atomic Batches for DynamoDB](./design/atomic-batches.md)
+- [Binding Unit Enums in Raw SQL](./design/raw-sql-enum-bindings.md)
 - [Completing Column Projection](./design/column-projection.md)
 - [Database Comments for Models and Fields](./design/schema-comments.md)
 - [Document and Collection Fields](./design/document-fields.md)
