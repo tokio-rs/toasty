@@ -569,119 +569,126 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
 
     /// Extract arguments needed to perform data loading
     fn extract_data_load_args(&mut self, stmt: &mut stmt::Statement) {
-        if let Some(filter) = stmt.filter() {
-            stmt::visit::for_each_expr(filter, |expr| {
-                self.extract_data_load_args_from_expr(expr, None);
-            });
+        if let Some(filter) = stmt.filter_mut()
+            && let Some(expr) = &mut filter.expr
+        {
+            self.extract_data_load_args_in_expr(expr, None);
         }
 
         if let stmt::Statement::Insert(insert) = stmt {
-            let stmt::ExprSet::Values(values) = &insert.source.body else {
+            let stmt::ExprSet::Values(values) = &mut insert.source.body else {
                 todo!()
             };
 
-            for (i, row) in values.rows.iter().enumerate() {
-                stmt::visit::for_each_expr(row, |expr| {
-                    self.extract_data_load_args_from_expr(expr, Some(i));
-                });
+            for (i, row) in values.rows.iter_mut().enumerate() {
+                self.extract_data_load_args_in_expr(row, Some(i));
             }
 
-            if let Some(upsert) = &insert.upsert {
-                for (_, assignment) in upsert.shared.iter() {
-                    stmt::visit::for_each_expr(assignment, |expr| {
-                        self.extract_data_load_args_from_expr(expr, None);
+            if let Some(upsert) = &mut insert.upsert {
+                for (_, assignment) in upsert.shared.iter_mut() {
+                    visit_mut::for_each_expr_mut(assignment, |expr| {
+                        self.extract_data_load_args_in_expr(expr, None);
                     });
                 }
-                for (_, assignment) in upsert.defaults.iter() {
-                    stmt::visit::for_each_expr(assignment, |expr| {
-                        self.extract_data_load_args_from_expr(expr, None);
+                for (_, assignment) in upsert.defaults.iter_mut() {
+                    visit_mut::for_each_expr_mut(assignment, |expr| {
+                        self.extract_data_load_args_in_expr(expr, None);
                     });
                 }
-                for (_, assignment) in upsert.update_defaults.iter() {
-                    stmt::visit::for_each_expr(assignment, |expr| {
-                        self.extract_data_load_args_from_expr(expr, None);
+                for (_, assignment) in upsert.update_defaults.iter_mut() {
+                    visit_mut::for_each_expr_mut(assignment, |expr| {
+                        self.extract_data_load_args_in_expr(expr, None);
                     });
                 }
             }
         }
 
         if let stmt::Statement::Update(update) = stmt {
-            for (_, assignment) in update.assignments.iter() {
-                stmt::visit::for_each_expr(assignment, |expr| {
-                    self.extract_data_load_args_from_expr(expr, None);
+            for (_, assignment) in update.assignments.iter_mut() {
+                visit_mut::for_each_expr_mut(assignment, |expr| {
+                    self.extract_data_load_args_in_expr(expr, None);
                 });
             }
         }
     }
 
-    fn extract_data_load_args_from_expr(&mut self, expr: &stmt::Expr, insert_row: Option<usize>) {
-        if let stmt::Expr::Arg(expr_arg) = expr {
-            match &self.stmt_info.args[expr_arg.position] {
-                hir::Arg::Sub {
-                    stmt_id: target_id,
-                    returning,
-                    input,
-                    batch_load_index,
-                    ..
-                } => {
-                    debug_assert!(!returning, "the argument was found in a filter");
+    fn extract_data_load_args_in_expr(&mut self, expr: &mut stmt::Expr, insert_row: Option<usize>) {
+        visit_mut::walk_expr_scoped_mut(expr, 0, |expr, scope_depth| {
+            if let stmt::Expr::Arg(expr_arg) = expr
+                && expr_arg.nesting == scope_depth
+            {
+                self.extract_data_load_arg(expr_arg.position, insert_row);
+            }
+            true
+        });
+    }
 
-                    let target = &self.planner.hir[target_id];
-                    let Some(node_id) = target.output.get() else {
-                        panic!(
-                            "bug: expected target statement to be planned; curr={:#?}; target={:#?}",
-                            self.stmt_info, target
-                        );
-                    };
-                    let (index, _) = self.load_data.inputs.insert_full(node_id);
-                    batch_load_index.set(insert_row);
-                    input.set(Some(index));
+    fn extract_data_load_arg(&mut self, position: usize, insert_row: Option<usize>) {
+        match &self.stmt_info.args[position] {
+            hir::Arg::Sub {
+                stmt_id: target_id,
+                returning,
+                input,
+                batch_load_index,
+                ..
+            } => {
+                debug_assert!(!returning, "the argument was found in a filter");
+
+                let target = &self.planner.hir[target_id];
+                let Some(node_id) = target.output.get() else {
+                    panic!(
+                        "bug: expected target statement to be planned; curr={:#?}; target={:#?}",
+                        self.stmt_info, target
+                    );
+                };
+                let (index, _) = self.load_data.inputs.insert_full(node_id);
+                batch_load_index.set(insert_row);
+                input.set(Some(index));
+            }
+            hir::Arg::Ref {
+                stmt_id: target_id,
+                data_load_input,
+                batch_load_index,
+                ..
+            } => {
+                // refs can be duplicated in the same statement
+                if data_load_input.get().is_some() {
+                    return;
                 }
-                hir::Arg::Ref {
-                    stmt_id: target_id,
-                    data_load_input,
-                    batch_load_index,
-                    ..
-                } => {
-                    // refs can be duplicated in the same statement
-                    if data_load_input.get().is_some() {
-                        return;
+
+                let target_stmt_info = &self.planner.hir[target_id];
+                let back_ref = &target_stmt_info.back_refs[&self.stmt_id];
+
+                // TODO: should we just use the data_load node ID?
+                let node_id = back_ref.node_id.get().unwrap();
+
+                let (index, _) = self.load_data.inputs.insert_full(node_id);
+                data_load_input.set(Some(index));
+
+                // If the target statement is a query, then we are in a batch-load scenario.
+                if target_stmt_info.stmt().is_query() {
+                    debug_assert!(insert_row.is_none());
+
+                    let (batch_load_table_ref_index, _) =
+                        self.load_data.batch_load_args.insert_full(index);
+                    batch_load_index.set(Some(batch_load_table_ref_index));
+                } else if let Some(row) = insert_row {
+                    debug_assert!(target_stmt_info.stmt().is_insert());
+                    // batch_load_index may already be set during lowering
+                    // (when the parent INSERT's row index was captured via
+                    // scope_statement). In that case, the lowering value is
+                    // the correct parent row index; don't overwrite it.
+                    if batch_load_index.get().is_none() {
+                        batch_load_index.set(Some(row));
                     }
-
-                    let target_stmt_info = &self.planner.hir[target_id];
-                    let back_ref = &target_stmt_info.back_refs[&self.stmt_id];
-
-                    // TODO: should we just use the data_load node ID?
-                    let node_id = back_ref.node_id.get().unwrap();
-
-                    let (index, _) = self.load_data.inputs.insert_full(node_id);
-                    data_load_input.set(Some(index));
-
-                    // If the target statement is a query, then we are in a batch-load scenario.
-                    if target_stmt_info.stmt().is_query() {
-                        debug_assert!(insert_row.is_none());
-
-                        let (batch_load_table_ref_index, _) =
-                            self.load_data.batch_load_args.insert_full(index);
-                        batch_load_index.set(Some(batch_load_table_ref_index));
-                    } else if let Some(row) = insert_row {
-                        debug_assert!(target_stmt_info.stmt().is_insert());
-                        // batch_load_index may already be set during lowering
-                        // (when the parent INSERT's row index was captured via
-                        // scope_statement). In that case, the lowering value is
-                        // the correct parent row index; don't overwrite it.
-                        if batch_load_index.get().is_none() {
-                            batch_load_index.set(Some(row));
-                        }
-                    } else {
-                        debug_assert!(
-                            batch_load_index.get().is_some(),
-                            "stmt={:#?}; target={:#?}; batch_load_index={:#?}",
-                            self.stmt_info,
-                            target_stmt_info,
-                            batch_load_index.get()
-                        );
-                    }
+                } else {
+                    debug_assert!(
+                        batch_load_index.get().is_some(),
+                        "stmt={:#?}; target={:#?}; batch_load_index={:#?}",
+                        self.stmt_info,
+                        target_stmt_info,
+                        batch_load_index.get()
+                    );
                 }
             }
         }

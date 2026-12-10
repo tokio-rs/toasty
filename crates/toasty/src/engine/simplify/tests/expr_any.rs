@@ -25,7 +25,7 @@ fn value_list(values: Vec<Value>) -> Expr {
 #[test]
 fn non_map_returns_none() {
     let schema = test_schema();
-    let simplify = Simplify::new(&schema, &toasty_core::driver::Capability::SQLITE);
+    let mut simplify = Simplify::new(&schema, &toasty_core::driver::Capability::SQLITE);
 
     let expr = any_of(Expr::arg(0));
     let result = simplify.simplify_expr_any(&expr);
@@ -36,7 +36,7 @@ fn non_map_returns_none() {
 #[test]
 fn non_const_base_returns_none() {
     let schema = test_schema();
-    let simplify = Simplify::new(&schema, &toasty_core::driver::Capability::SQLITE);
+    let mut simplify = Simplify::new(&schema, &toasty_core::driver::Capability::SQLITE);
 
     // Map with non-constant base (arg(0))
     let expr = any_of(map_expr(Expr::arg(0), Expr::arg(0)));
@@ -48,7 +48,7 @@ fn non_const_base_returns_none() {
 #[test]
 fn empty_const_list_becomes_false() {
     let schema = test_schema();
-    let simplify = Simplify::new(&schema, &toasty_core::driver::Capability::SQLITE);
+    let mut simplify = Simplify::new(&schema, &toasty_core::driver::Capability::SQLITE);
 
     // `any(map([], x => x)) → false`
     let expr = any_of(map_expr(value_list(vec![]), Expr::arg(0)));
@@ -61,7 +61,7 @@ fn empty_const_list_becomes_false() {
 #[test]
 fn single_item_unwrapped() {
     let schema = test_schema();
-    let simplify = Simplify::new(&schema, &toasty_core::driver::Capability::SQLITE);
+    let mut simplify = Simplify::new(&schema, &toasty_core::driver::Capability::SQLITE);
 
     // `any(map([42], x => x)) → 42`
     let expr = any_of(map_expr(value_list(vec![Value::from(42i64)]), Expr::arg(0)));
@@ -73,7 +73,7 @@ fn single_item_unwrapped() {
 #[test]
 fn multiple_items_become_or() {
     let schema = test_schema();
-    let simplify = Simplify::new(&schema, &toasty_core::driver::Capability::SQLITE);
+    let mut simplify = Simplify::new(&schema, &toasty_core::driver::Capability::SQLITE);
 
     // `any(map([1, 2], x => x)) → or(1, 2)`
     let expr = any_of(map_expr(
@@ -89,4 +89,39 @@ fn multiple_items_become_or() {
                 && operands[0] == Expr::Value(Value::from(1i64))
                 && operands[1] == Expr::Value(Value::from(2i64))
     ));
+}
+
+#[test]
+fn simplifies_expanded_operands() {
+    use crate as toasty;
+    use crate::schema::Model;
+
+    #[allow(dead_code)]
+    #[derive(toasty::Model)]
+    struct Item {
+        #[key]
+        id: i64,
+    }
+
+    let schema = super::test_schema_with(&[Item::schema()]);
+    let model = schema.app.model(Item::id());
+    let simplify = Simplify::new(&schema, &toasty_core::driver::Capability::DYNAMODB);
+    let mut simplify = simplify.scope(model.as_root_unwrap());
+
+    // `any(map([1, null], x => x IS NOT NULL AND id == x))` expands and simplifies
+    // to `id == 1`.
+    let id_field = Expr::Reference(toasty_core::stmt::ExprReference::Field {
+        nesting: 0,
+        index: 0,
+    });
+    let expr = any_of(map_expr(
+        value_list(vec![Value::from(1i64), Value::Null]),
+        Expr::and(
+            Expr::is_not_null(Expr::arg(0)),
+            Expr::eq(id_field.clone(), Expr::arg(0)),
+        ),
+    ));
+    let result = simplify.simplify_expr_any(&expr);
+
+    assert_eq!(result, Some(Expr::eq(id_field, 1i64)));
 }

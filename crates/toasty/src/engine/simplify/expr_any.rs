@@ -1,8 +1,8 @@
 use super::Simplify;
-use toasty_core::stmt::{self, Expr};
+use toasty_core::stmt::{self, Expr, VisitMut};
 
 impl Simplify<'_> {
-    pub(super) fn simplify_expr_any(&self, expr_any: &stmt::ExprAny) -> Option<Expr> {
+    pub(super) fn simplify_expr_any(&mut self, expr_any: &stmt::ExprAny) -> Option<Expr> {
         // Only simplify when the inner expression is a Map with a constant base
         let stmt::Expr::Map(expr_map) = &*expr_any.expr else {
             return None;
@@ -32,6 +32,8 @@ impl Simplify<'_> {
             operands.push(operand);
         }
 
-        Some(Expr::or_from_vec(operands))
+        let mut result = Expr::or_from_vec(operands);
+        self.visit_expr_mut(&mut result);
+        Some(result)
     }
 }
