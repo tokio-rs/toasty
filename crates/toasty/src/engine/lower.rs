@@ -839,11 +839,15 @@ impl visit_mut::VisitMut for LowerStatement<'_, '_> {
 
                     let arg = self.new_sub_statement(source_id, target_id, Box::new(stmt));
 
-                    let membership: stmt::Expr = stmt::ExprInList {
-                        expr: e.expr,
-                        list: Box::new(arg),
-                    }
-                    .into();
+                    let membership: stmt::Expr = if e.relation_key {
+                        lower_kv_relation_key_membership(*e.expr, arg)
+                    } else {
+                        stmt::ExprInList {
+                            expr: e.expr,
+                            list: Box::new(arg),
+                        }
+                        .into()
+                    };
                     *expr = if e.negated {
                         stmt::Expr::not(membership)
                     } else {
@@ -2525,4 +2529,25 @@ fn as_include_limit_literal(expr: &stmt::Expr, what: &str) -> usize {
         expr => panic!("include {what} must be an i64 literal; got {expr:#?}"),
     };
     usize::try_from(n).unwrap_or_else(|_| panic!("include {what} must be non-negative"))
+}
+
+/// Lowers a key-value relation-key `IN` subquery into a mapped membership
+/// predicate that requires every key component to be present before comparing.
+fn lower_kv_relation_key_membership(subject: stmt::Expr, list: stmt::Expr) -> stmt::Expr {
+    let predicate = match subject {
+        stmt::Expr::Record(record) => {
+            let mut operands = Vec::with_capacity(record.len() * 2);
+            for (i, field) in record.fields.into_iter().enumerate() {
+                operands.push(stmt::Expr::is_not_null(stmt::Expr::arg(i)));
+                operands.push(stmt::Expr::eq(field, stmt::Expr::arg(i)));
+            }
+            stmt::Expr::and_from_vec(operands)
+        }
+        subject => stmt::Expr::and(
+            stmt::Expr::is_not_null(stmt::Expr::arg(0)),
+            stmt::Expr::eq(subject, stmt::Expr::arg(0)),
+        ),
+    };
+
+    stmt::Expr::any(stmt::Expr::map(list, predicate))
 }
