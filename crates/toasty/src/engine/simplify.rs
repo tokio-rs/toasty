@@ -8,10 +8,12 @@ mod expr_in_subquery;
 mod expr_intersects;
 mod expr_is_null;
 mod expr_is_superset;
+mod expr_like;
 mod expr_list;
 mod expr_map;
 mod expr_or;
 mod expr_project;
+mod expr_starts_with;
 mod merge_in_subqueries;
 mod stmt_query;
 
@@ -83,11 +85,13 @@ impl VisitMut for Simplify<'_> {
             Expr::InSubquery(expr) => self.simplify_expr_in_subquery(expr),
             Expr::Intersects(expr) => self.simplify_expr_intersects(expr),
             Expr::IsSuperset(expr) => self.simplify_expr_is_superset(expr),
+            Expr::Like(expr) => self.simplify_expr_like(expr),
             Expr::List(expr) => self.simplify_expr_list(expr),
             Expr::Map(_) => self.simplify_expr_map(i),
             Expr::Or(expr) => self.simplify_expr_or(expr),
             Expr::IsNull(expr) => self.simplify_expr_is_null(expr),
             Expr::Project(expr) => self.simplify_expr_project(expr),
+            Expr::StartsWith(expr) => self.simplify_expr_starts_with(expr),
             _ => None,
         };
 

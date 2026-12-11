@@ -90,6 +90,78 @@ pub async fn like_optional_field(test: &mut Test) -> Result<()> {
     Ok(())
 }
 
+/// LIKE on the string inside an optional embed — an `Option<Newtype>` and an
+/// `Option<Struct>` — matches present values; absent ones are excluded.
+#[driver_test(requires(sql))]
+pub async fn like_optional_embed_field(test: &mut Test) -> Result<()> {
+    #[derive(Debug, toasty::Embed)]
+    struct Email(String);
+
+    #[derive(Debug, toasty::Embed)]
+    struct Address {
+        city: String,
+        zip: String,
+    }
+
+    #[derive(Debug, toasty::Model)]
+    struct Contact {
+        #[key]
+        id: i64,
+        email: Option<Email>,
+        address: Option<Address>,
+    }
+
+    let mut db = test.setup_db(models!(Contact)).await;
+
+    for (id, email, city) in [
+        (1_i64, Some("alice@example.com"), Some("Alton")),
+        (2, Some("bob@test.org"), Some("Boston")),
+        (3, None, None),
+    ] {
+        toasty::create!(Contact {
+            id: id,
+            email: email.map(|email| Email(email.to_string())),
+            address: city.map(|city| Address {
+                city: city.to_string(),
+                zip: "00000".to_string(),
+            }),
+        })
+        .exec(&mut db)
+        .await?;
+    }
+
+    let ids = |contacts: Vec<Contact>| {
+        let mut ids: Vec<i64> = contacts.iter().map(|contact| contact.id).collect();
+        ids.sort();
+        ids
+    };
+
+    let email = || {
+        Contact::fields()
+            .email()
+            .chain(<Email as toasty::schema::Embed>::path_field::<String>(0))
+    };
+    let contacts = Contact::filter(email().like("%example%".to_string()))
+        .exec(&mut db)
+        .await?;
+    assert_eq!(ids(contacts), [1]);
+
+    let contacts = Contact::filter(email().like_with_escape("%@%".to_string(), '\\'))
+        .exec(&mut db)
+        .await?;
+    assert_eq!(ids(contacts), [1, 2]);
+
+    let city = Contact::fields()
+        .address()
+        .chain(<Address as toasty::schema::Embed>::path_field::<String>(0));
+    let contacts = Contact::filter(city.like("B%".to_string()))
+        .exec(&mut db)
+        .await?;
+    assert_eq!(ids(contacts), [2]);
+
+    Ok(())
+}
+
 #[driver_test(requires(sql), scenario(crate::scenarios::fixed_item_name))]
 pub async fn like_escape_percent(t: &mut Test) -> Result<()> {
     let mut db = setup(t).await;
