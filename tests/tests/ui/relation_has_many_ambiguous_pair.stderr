@@ -1,0 +1,17 @@
+error[E0283]: type annotations needed
+  --> tests/ui/relation_has_many_ambiguous_pair.rs:8:5
+   |
+ 8 |     articles: toasty::Deferred<Vec<Article>>,
+   |     ^^^^^^^^ cannot infer type
+   |
+note: multiple `impl`s satisfying `Article: toasty::codegen_support::pair::BelongsToPair<User, _>` found
+  --> tests/ui/relation_has_many_ambiguous_pair.rs:11:10
+   |
+11 | #[derive(toasty::Model)]
+   |          ^^^^^^^^^^^^^
+note: required by a bound in `toasty::codegen_support::pair::verify_belongs_to_pair`
+  --> $WORKSPACE/crates/toasty/src/codegen_support/pair.rs
+   |
+   | pub fn verify_belongs_to_pair<T: BelongsToPair<Source, Field>, Source, Field>() {}
+   |                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `verify_belongs_to_pair`
+   = note: this error originates in the derive macro `toasty::Model` (in Nightly builds, run with -Z macro-backtrace for more info)
