@@ -120,7 +120,7 @@ a model with two `BelongsTo` relations pointing to the same parent type), use
 `pair` to link them explicitly:
 
 ```rust,ignore
-// On User: the child's relation field is named "owner", not "user"
+// On User: Post has two `belongs_to` fields referencing User
 #[has_many(pair = owner)]
 posts: toasty::Deferred<Vec<Post>>,
 ```

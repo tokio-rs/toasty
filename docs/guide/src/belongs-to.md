@@ -302,10 +302,11 @@ This is useful when you have the parent's ID but not the full record.
 
 ## Customizing the pair name
 
-By default, Toasty matches a `#[has_many]` field on the parent to a
-`#[belongs_to]` field on the child by the singularized parent model name. If the
-child's relation field has a different name, use `#[has_many(pair = field_name)]`
-on the parent:
+By default, Toasty matches a `#[has_many]` field on the parent to the
+`#[belongs_to]` field on the child that references the parent model, whatever
+that field is named. If the child has more than one `#[belongs_to]` field
+referencing the parent, use `#[has_many(pair = field_name)]` on the parent to
+pick one. You can also name the pair explicitly when there is only one:
 
 ```rust
 # use toasty::Model;
@@ -335,9 +336,9 @@ struct Todo {
 }
 ```
 
-The `owner` field still infers its `owner_id` foreign key. Here the child's
-relation field is named `owner` instead of `user`, so the
-parent specifies `pair = owner` to establish the connection.
+The `owner` field still infers its `owner_id` foreign key. Here `Todo` has a
+single `#[belongs_to]` field referencing `User`, so `pair = owner` is optional;
+it becomes required once `Todo` gains a second relation to `User`.
 
 ## What gets generated
 

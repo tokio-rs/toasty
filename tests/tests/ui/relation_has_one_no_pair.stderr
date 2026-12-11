@@ -1,8 +1,17 @@
-error[E0599]: no method named `verify_pair_belongs_to_exists_for_user` found for struct `Profile` in the current scope
+error[E0277]: `Profile` has no `#[belongs_to]` field referencing `User`
   --> tests/ui/relation_has_one_no_pair.rs:8:5
    |
  8 |     profile: toasty::Deferred<Option<Profile>>,
-   |     ^^^^^^^ method not found in `Profile`
-...
+   |     ^^^^^^^ the target of this relation must have a `#[belongs_to]` field back to `User`
+   |
+help: the trait `toasty::codegen_support::pair::BelongsToPair<User, _>` is not implemented for `Profile`
+  --> tests/ui/relation_has_one_no_pair.rs:12:1
+   |
 12 | struct Profile {
-   | -------------- method `verify_pair_belongs_to_exists_for_user` not found for this struct
+   | ^^^^^^^^^^^^^^
+   = note: add a `#[belongs_to]` field to `Profile`, or name it with `pair = <field>`
+note: required by a bound in `toasty::codegen_support::pair::verify_belongs_to_pair`
+  --> $WORKSPACE/crates/toasty/src/codegen_support/pair.rs
+   |
+   | pub fn verify_belongs_to_pair<T: BelongsToPair<Source, Field>, Source, Field>() {}
+   |                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ required by this bound in `verify_belongs_to_pair`

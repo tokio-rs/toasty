@@ -161,19 +161,22 @@ impl Expand<'_> {
 
         let target = quote!(<#ty as #toasty::RelationManyField>::Target);
 
-        let pair_ident = rel.pair.clone().unwrap_or(syn::Ident::new(
-            &self.model.name.ident.to_string(),
-            rel.span,
-        ));
-        let pair_check = self.expand_pair_belongs_to_check(PairBelongsToCheck {
-            pair_ident: &pair_ident,
-            field_ident,
-            ty,
-            field_trait: quote!(#toasty::RelationManyField),
-            rel_span: rel.span,
-            relation_kind: "HasMany",
-            label: "Has many associations require the target to include a back-reference",
-        });
+        let pair_check = match &rel.pair {
+            Some(pair_ident) => self.expand_pair_belongs_to_check(PairBelongsToCheck {
+                pair_ident,
+                field_ident,
+                ty,
+                field_trait: quote!(#toasty::RelationManyField),
+                rel_span: rel.span,
+                relation_kind: "HasMany",
+                label: "Has many associations require the target to include a back-reference",
+            }),
+            None => self.expand_inferred_pair_check(
+                ty,
+                quote!(#toasty::RelationManyField),
+                field_ident.span(),
+            ),
+        };
 
         let doc = self.doc_has_many(field_ident);
 
@@ -213,13 +216,9 @@ impl Expand<'_> {
         // check that direct has-one relations emit.
         let pair_check = if rel.via.is_some() {
             quote! {}
-        } else {
-            let pair_ident = rel.pair.clone().unwrap_or(syn::Ident::new(
-                &self.model.name.ident.to_string(),
-                rel.span,
-            ));
+        } else if let Some(pair_ident) = &rel.pair {
             self.expand_pair_belongs_to_check(PairBelongsToCheck {
-                pair_ident: &pair_ident,
+                pair_ident,
                 field_ident,
                 ty,
                 field_trait: quote!(#toasty::RelationOneField),
@@ -227,6 +226,12 @@ impl Expand<'_> {
                 relation_kind: "HasOne",
                 label: "Has one associations require the target to include a back-reference",
             })
+        } else {
+            self.expand_inferred_pair_check(
+                ty,
+                quote!(#toasty::RelationOneField),
+                field_ident.span(),
+            )
         };
 
         let doc = self.doc_has_one(field_ident);
@@ -252,6 +257,55 @@ impl Expand<'_> {
                     );
                     <#ty as #toasty::RelationOneField>::make_one(query)
                 }
+            }
+        }
+    }
+
+    /// Implement `BelongsToPair` once per `#[belongs_to]` field so a
+    /// `#[has_many]` / `#[has_one]` without `pair` can find its back-reference
+    /// on this model by type rather than by field name.
+    pub(super) fn expand_belongs_to_pair_impls(&self) -> TokenStream {
+        let toasty = &self.toasty;
+        let model_ident = &self.model.ident;
+
+        self.model
+            .fields
+            .iter()
+            .filter_map(|field| match &field.ty {
+                FieldTy::BelongsTo(rel) => {
+                    let ty = &rel.ty;
+                    let index = util::int(field.id);
+                    Some(quote! {
+                        impl #toasty::pair::BelongsToPair<
+                            <#ty as #toasty::RelationOneField>::Target,
+                            #toasty::pair::PairField<#index>,
+                        > for #model_ident {}
+                    })
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Emit a compile-time check that the target model has exactly one
+    /// `#[belongs_to]` field referencing this model, whatever its name. Used
+    /// when the relation does not name its pair explicitly.
+    fn expand_inferred_pair_check(
+        &self,
+        ty: &syn::Type,
+        field_trait: TokenStream,
+        span: proc_macro2::Span,
+    ) -> TokenStream {
+        let toasty = &self.toasty;
+        let model_ident = &self.model.ident;
+
+        quote::quote_spanned! {span=>
+            if false {
+                #toasty::pair::verify_belongs_to_pair::<
+                    <#ty as #field_trait>::Target,
+                    #model_ident,
+                    _,
+                >();
             }
         }
     }

@@ -47,9 +47,11 @@ impl Expand<'_> {
         let auto_compat_checks = self.expand_auto_compat_checks();
         let version_compat_checks = self.expand_version_compat_checks();
         let indexable_checks = self.expand_indexable_checks();
+        let belongs_to_pair_impls = self.expand_belongs_to_pair_impls();
 
         wrap_in_const(quote! {
             #model_impls
+            #belongs_to_pair_impls
             #model_field_struct
             #model_field_list_struct
             #query_struct

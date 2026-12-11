@@ -97,6 +97,7 @@ pub mod relation_has_many_boxed_fk;
 pub mod relation_has_many_composite_key;
 pub mod relation_has_many_crud;
 pub mod relation_has_many_filter;
+pub mod relation_has_many_inferred_pair;
 pub mod relation_has_many_link_unlink;
 pub mod relation_has_many_multi;
 pub mod relation_has_many_n_plus_1;
