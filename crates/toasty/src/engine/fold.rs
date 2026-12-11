@@ -11,6 +11,7 @@ mod expr_and;
 mod expr_binary_op;
 mod expr_cast;
 mod expr_in_list;
+mod expr_in_subquery;
 mod expr_intersects;
 mod expr_is_null;
 mod expr_is_superset;
@@ -63,6 +64,7 @@ fn fold_one(i: &mut Expr) -> Option<Expr> {
         }
         Expr::Cast(expr) => expr_cast::fold_expr_cast(expr),
         Expr::InList(expr) => expr_in_list::fold_expr_in_list(expr),
+        Expr::InSubquery(expr) => expr_in_subquery::fold_expr_in_subquery(expr),
         Expr::Intersects(expr) => expr_intersects::fold_expr_intersects(expr),
         Expr::IsNull(expr) => expr_is_null::fold_expr_is_null(expr),
         Expr::IsSuperset(expr) => expr_is_superset::fold_expr_is_superset(expr),
@@ -85,7 +87,6 @@ fn fold_one(i: &mut Expr) -> Option<Expr> {
         | Expr::Exists(_)
         | Expr::Func(_)
         | Expr::Ident(_)
-        | Expr::InSubquery(_)
         | Expr::Incoming(_)
         | Expr::IsVariant(_)
         | Expr::Length(_)

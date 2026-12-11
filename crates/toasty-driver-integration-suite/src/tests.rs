@@ -73,6 +73,7 @@ pub mod paginate_include;
 pub mod paginate_multi_column;
 pub mod query_count;
 pub mod query_in_list;
+pub mod query_in_subquery_optional_embed;
 pub mod raw_identifier_fields;
 pub mod raw_sql;
 pub mod record_not_found;

@@ -32,6 +32,22 @@
 //! The derived table also satisfies MySQL, which rejects `LIMIT` directly
 //! inside an `IN` subquery, so a value membership (`relation_key` unset) is
 //! wrapped too, without the filter, and keeps its result unchanged.
+//!
+//! A returned value that decodes through a `Match` (the presence `Match` of
+//! an `Option<Embed>`, for instance) has no SQL form. When only one of its
+//! branches can produce a non-null value, the subquery returns that branch
+//! and keeps only the rows taking it; the other rows return `NULL`, which
+//! never matches. For a field `email: Option<Email>` over the column
+//! `email`:
+//!
+//! ```text
+//! x IN (SELECT match is_null(contacts.email) { false => contacts.email, _ => NULL }
+//!       FROM contacts)
+//! x IN (SELECT contacts.email FROM contacts WHERE contacts.email IS NOT NULL)
+//! ```
+//!
+//! A limited query returns the branch's guard as an extra column of its
+//! derived table instead, so the rows are filtered after the `LIMIT`.
 
 use toasty_core::stmt::{self, VisitMut, visit_mut};
 
@@ -44,6 +60,13 @@ pub(super) fn finish_in_subquery(
     relation_key: bool,
 ) {
     let select = query.body.as_select_mut_unwrap();
+    let guards = take_match_guards(
+        &mut select
+            .returning
+            .as_project_mut_unwrap()
+            .as_record_mut_unwrap()
+            .fields,
+    );
     let nullable = if relation_key {
         nullable_keys(cx, select)
     } else {
@@ -52,24 +75,123 @@ pub(super) fn finish_in_subquery(
 
     if query.limit.is_none() {
         let returning = select.returning.as_project_unwrap().as_record_unwrap();
-        if let Some(filter) = present_keys(&returning.fields, &nullable) {
+        let filters = present_keys(&returning.fields, &nullable)
+            .into_iter()
+            .chain(guards);
+        for filter in filters {
             select.add_filter(filter);
         }
         return;
     }
 
+    // Return each guard as an extra column so the outer select can filter
+    // on it after the `LIMIT`, then drop it from the outer result.
+    let returning = &mut select
+        .returning
+        .as_project_mut_unwrap()
+        .as_record_mut_unwrap()
+        .fields;
+    let width = returning.len();
+    returning.extend(guards);
+
     let inner = std::mem::replace(query, stmt::Query::unit());
     let mut outer = derived_table(inner);
-    let columns = &outer
+    let columns = &mut outer
         .returning
-        .as_project_unwrap()
-        .as_record_unwrap()
+        .as_project_mut_unwrap()
+        .as_record_mut_unwrap()
         .fields;
-    if let Some(filter) = present_keys(columns, &nullable) {
-        outer.filter = filter.into();
+    let guards: Vec<_> = columns
+        .drain(width..)
+        .map(|guard| stmt::Expr::eq(guard, true))
+        .collect();
+    let filters: Vec<_> = present_keys(columns, &nullable)
+        .into_iter()
+        .chain(guards)
+        .collect();
+    if !filters.is_empty() {
+        outer.filter = stmt::Expr::and_from_vec(filters).into();
     }
 
     *query = stmt::Query::new(outer);
+}
+
+/// Replace each returned decode `Match` that has one branch able to produce
+/// a non-null value with that branch, returning the conditions under which
+/// the replaced `Match`es take their branch.
+///
+/// The other branches return `NULL`, and a `NULL` in the subquery's result
+/// never makes `IN` true, so the rows taking them can be dropped. A `Match`
+/// with several non-null branches is left in place.
+fn take_match_guards(fields: &mut [stmt::Expr]) -> Vec<stmt::Expr> {
+    let mut guards = vec![];
+
+    for field in fields {
+        // A field selected through the `Match` projects out of it; move the
+        // projection into its branches, as simplification would.
+        if let stmt::Expr::Project(project) = field
+            && let stmt::Expr::Match(m) = &mut *project.base
+        {
+            for arm in &mut m.arms {
+                arm.expr = stmt::Expr::project(arm.expr.take(), project.projection.clone());
+            }
+            *m.else_expr = stmt::Expr::project(m.else_expr.take(), project.projection.clone());
+            *field = project.base.take();
+        }
+
+        let stmt::Expr::Match(m) = field else {
+            continue;
+        };
+
+        if !m.subject.is_stable() {
+            continue;
+        }
+
+        let live_arms: Vec<_> = m
+            .arms
+            .iter()
+            .enumerate()
+            .filter(|(_, arm)| !is_null_branch(&arm.expr))
+            .map(|(index, _)| index)
+            .collect();
+        let else_live = !is_null_branch(&m.else_expr);
+
+        let subject = &*m.subject;
+        let (guard, expr) = match (&live_arms[..], else_live) {
+            ([index], false) => {
+                let arm = &mut m.arms[*index];
+                let guard = stmt::Expr::eq(subject.clone(), stmt::Expr::from(arm.pattern.clone()));
+                (guard, arm.expr.take())
+            }
+            ([], true) => {
+                let guard = stmt::Expr::and_from_vec(
+                    m.arms
+                        .iter()
+                        .map(|arm| {
+                            stmt::Expr::ne(subject.clone(), stmt::Expr::from(arm.pattern.clone()))
+                        })
+                        .collect(),
+                );
+                (guard, m.else_expr.take())
+            }
+            _ => continue,
+        };
+
+        guards.push(guard);
+        *field = expr;
+    }
+
+    guards
+}
+
+/// Whether a `Match` branch always evaluates to `NULL`: a null value, or a
+/// projection out of one (the shape a decoded `None` takes when a nested
+/// field is selected through it).
+fn is_null_branch(expr: &stmt::Expr) -> bool {
+    match expr {
+        stmt::Expr::Project(project) => is_null_branch(&project.base),
+        expr => expr.is_value_null(),
+    }
 }
 
 /// Which of `select`'s returned keys may be null.
