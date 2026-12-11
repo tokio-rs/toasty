@@ -248,6 +248,46 @@ pub async fn starts_with_optional_field(test: &mut Test) -> Result<()> {
     Ok(())
 }
 
+/// starts_with on the string inside an `Option<Newtype>` field — matches
+/// present values with the given prefix; absent ones are excluded.
+#[driver_test(requires(sql))]
+pub async fn starts_with_optional_newtype_field(test: &mut Test) -> Result<()> {
+    #[derive(Debug, toasty::Embed)]
+    struct Nickname(String);
+
+    #[derive(Debug, toasty::Model)]
+    struct OptItem {
+        #[key]
+        id: i64,
+        nickname: Option<Nickname>,
+    }
+
+    let mut db = test.setup_db(models!(OptItem)).await;
+
+    for (id, nickname) in [(1_i64, Some("Ali")), (2, Some("Bob")), (3, None)] {
+        toasty::create!(OptItem {
+            id: id,
+            nickname: nickname.map(|nickname| Nickname(nickname.to_string())),
+        })
+        .exec(&mut db)
+        .await?;
+    }
+
+    let items: Vec<OptItem> = OptItem::filter(
+        OptItem::fields()
+            .nickname()
+            .chain(<Nickname as toasty::schema::Embed>::path_field::<String>(0))
+            .starts_with("Al".to_string()),
+    )
+    .exec(&mut db)
+    .await?;
+
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].id, 1);
+
+    Ok(())
+}
+
 /// starts_with is case-sensitive: a lowercase prefix must not match records
 /// whose values only start with the uppercase equivalent.
 #[driver_test]

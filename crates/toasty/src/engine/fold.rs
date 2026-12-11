@@ -15,11 +15,13 @@ mod expr_intersects;
 mod expr_is_null;
 mod expr_is_superset;
 mod expr_let;
+mod expr_like;
 mod expr_list;
 mod expr_match;
 mod expr_not;
 mod expr_or;
 mod expr_record;
+mod expr_starts_with;
 
 #[cfg(test)]
 mod tests;
@@ -67,11 +69,13 @@ fn fold_one(i: &mut Expr) -> Option<Expr> {
         Expr::IsNull(expr) => expr_is_null::fold_expr_is_null(expr),
         Expr::IsSuperset(expr) => expr_is_superset::fold_expr_is_superset(expr),
         Expr::Let(expr) => expr_let::fold_expr_let(expr),
+        Expr::Like(expr) => expr_like::fold_expr_like(expr),
         Expr::List(expr) => expr_list::fold_expr_list(expr),
         Expr::Match(expr) => expr_match::fold_expr_match(expr),
         Expr::Not(expr) => expr_not::fold_expr_not(expr),
         Expr::Or(expr) => expr_or::fold_expr_or(expr),
         Expr::Record(expr) => expr_record::fold_expr_record(expr),
+        Expr::StartsWith(expr) => expr_starts_with::fold_expr_starts_with(expr),
         // No fold rules yet — leaves and not-yet-migrated variants pass
         // through untouched. Listed explicitly so adding a new `Expr`
         // variant forces a decision about whether it has cheap rewrites.
@@ -89,11 +93,9 @@ fn fold_one(i: &mut Expr) -> Option<Expr> {
         | Expr::Incoming(_)
         | Expr::IsVariant(_)
         | Expr::Length(_)
-        | Expr::Like(_)
         | Expr::Map(_)
         | Expr::Project(_)
         | Expr::Reference(_)
-        | Expr::StartsWith(_)
         | Expr::Static(_)
         | Expr::Stmt(_)
         | Expr::Value(_)
