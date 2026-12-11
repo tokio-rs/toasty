@@ -197,7 +197,24 @@ impl VisitMut for Simplify<'_> {
     }
 
     fn visit_stmt_query_mut(&mut self, stmt: &mut stmt::Query) {
-        stmt::visit_mut::visit_stmt_query_mut(self, stmt);
+        if let Some(with) = &mut stmt.with {
+            self.visit_with_mut(with);
+        }
+
+        self.visit_expr_set_mut(&mut stmt.body);
+
+        // `ORDER BY` and `LIMIT` read the rows of the query body, so their
+        // expressions resolve against its source (an `IS NULL` sort key
+        // looks up its field's nullability), like the body's own filter.
+        let mut s = self.scope(&stmt.body);
+
+        if let Some(order_by) = &mut stmt.order_by {
+            s.visit_order_by_mut(order_by);
+        }
+
+        if let Some(limit) = &mut stmt.limit {
+            s.visit_limit_mut(limit);
+        }
 
         self.simplify_stmt_query_when_empty(stmt);
     }
