@@ -12,9 +12,9 @@
 //!   foreign-key column.  For `HasOne`/`HasMany` it always rewrites to a
 //!   foreign-key IN subquery against the related table.
 //!
-//! - [`try_lift_relation_path_predicate`] fires on a comparison
-//!   (`Expr::BinaryOp`), a `LIKE`/`ILIKE` (`Expr::Like`), or a variant
-//!   check (`Expr::IsVariant`) whose subject walks a relation field. For
+//! - [`try_lift_relation_path_predicate`] fires on a predicate whose subject
+//!   walks a relation field: a comparison, `IN (list)`, `IS NULL`,
+//!   `LIKE`/`ILIKE`, a prefix match, `BETWEEN`, or a variant check. For
 //!   example, filtering profiles by their user's name
 //!   (`profile.user.name = 'alice'`) rewrites to:
 //!
@@ -153,10 +153,9 @@ impl VisitMut for LiftInSubquery<'_> {
             stmt::Expr::InSubquery(e) if !e.negated => {
                 lift_in_subquery(&self.cx, &e.expr, &e.query)
             }
-            stmt::Expr::BinaryOp(_) | stmt::Expr::Like(_) | stmt::Expr::IsVariant(_) => {
-                try_lift_relation_path_predicate(&self.cx, expr)
-            }
-            _ => None,
+            // Any other predicate whose subject walks a relation; `None`
+            // for every other expression.
+            _ => try_lift_relation_path_predicate(&self.cx, expr),
         };
 
         if let Some(mut lifted) = lifted {
@@ -576,10 +575,14 @@ fn try_fuse_paired_relations(
 /// Profile.user_id IN (SELECT User.id FROM User WHERE User.name = 'alice')
 /// ```
 ///
-/// The same applies to `LIKE`/`ILIKE` (`profile.user.name LIKE 'al%'`) and
-/// to a variant check on an enum reached through the relation
-/// (`link.item.state IS Selected`, the guard the typed layer fixes next to
-/// `link.item.state.selected.value == x`).
+/// The same applies to every other predicate on a value reached through the
+/// relation: `IN (list)`, `IS NULL`, `LIKE`/`ILIKE`, a prefix match,
+/// `BETWEEN`, and a variant check (`link.item.state IS Selected`, the guard
+/// the typed layer fixes next to `link.item.state.selected.value == x`).
+/// Left in place, the subject would lower to `NULL` and the predicate would
+/// match no row (or, for `IS NULL`, every row). A negated form (`NOT IN`,
+/// `IS NOT NULL`) reaches this pass as `NOT` around the plain predicate,
+/// so the negation stays outside the subquery.
 ///
 /// Returns `None` when `expr` is not one of those predicates or its subject
 /// does not walk a relation.
@@ -596,32 +599,57 @@ pub(super) fn try_lift_relation_path_predicate(
 /// filter [`lift_relation_predicate`] wraps.
 ///
 /// A comparison's subject may be either operand: `'alice' = profile.user.name`
-/// resolves with the operator commuted.
+/// resolves with the operator commuted. Every other predicate tests the
+/// operand [`predicate_subject`] names; its remaining operands (a list, a
+/// pattern, bounds) are copied into the subquery filter unchanged.
 fn resolve_relation_predicate<'a>(
     cx: &ExprContext<'a>,
     expr: &stmt::Expr,
 ) -> Option<(RelationPath<'a>, stmt::Expr)> {
+    if let Expr::BinaryOp(e) = expr {
+        let comparison = |op: stmt::BinaryOp, subject: &Expr, other: &Expr| {
+            resolve_relation_path_predicate(cx, subject, |target_lhs| {
+                Expr::binary_op(target_lhs, op, other.clone())
+            })
+        };
+        return comparison(e.op, &e.lhs, &e.rhs)
+            .or_else(|| comparison(e.op.commute()?, &e.rhs, &e.lhs));
+    }
+
+    resolve_relation_path_predicate(cx, predicate_subject(expr)?, |target_subject| {
+        let mut filter = expr.clone();
+        *predicate_subject_mut(&mut filter).expect("same predicate kind") = target_subject;
+        filter
+    })
+}
+
+/// The operand a single-subject predicate tests: the `x` of `x IN (..)`,
+/// `x IS NULL`, `x LIKE p`, `x BETWEEN a AND b`, a prefix match, or a variant
+/// check. `None` for any other expression.
+///
+/// Membership in a subquery is not listed: [`lift_in_subquery`] re-roots its
+/// subject.
+fn predicate_subject(expr: &Expr) -> Option<&Expr> {
     match expr {
-        Expr::BinaryOp(e) => {
-            let comparison = |op: stmt::BinaryOp, subject: &Expr, other: &Expr| {
-                resolve_relation_path_predicate(cx, subject, |target_lhs| {
-                    Expr::binary_op(target_lhs, op, other.clone())
-                })
-            };
-            comparison(e.op, &e.lhs, &e.rhs).or_else(|| comparison(e.op.commute()?, &e.rhs, &e.lhs))
-        }
-        Expr::Like(e) => resolve_relation_path_predicate(cx, &e.expr, |target_lhs| {
-            stmt::ExprLike {
-                expr: Box::new(target_lhs),
-                pattern: e.pattern.clone(),
-                escape: e.escape,
-                case_insensitive: e.case_insensitive,
-            }
-            .into()
-        }),
-        Expr::IsVariant(e) => resolve_relation_path_predicate(cx, &e.expr, |target_lhs| {
-            Expr::is_variant(target_lhs, e.variant)
-        }),
+        Expr::Between(e) => Some(&e.expr),
+        Expr::InList(e) => Some(&e.expr),
+        Expr::IsNull(e) => Some(&e.expr),
+        Expr::IsVariant(e) => Some(&e.expr),
+        Expr::Like(e) => Some(&e.expr),
+        Expr::StartsWith(e) => Some(&e.expr),
+        _ => None,
+    }
+}
+
+/// Mutable counterpart of [`predicate_subject`].
+fn predicate_subject_mut(expr: &mut Expr) -> Option<&mut Expr> {
+    match expr {
+        Expr::Between(e) => Some(&mut e.expr),
+        Expr::InList(e) => Some(&mut e.expr),
+        Expr::IsNull(e) => Some(&mut e.expr),
+        Expr::IsVariant(e) => Some(&mut e.expr),
+        Expr::Like(e) => Some(&mut e.expr),
+        Expr::StartsWith(e) => Some(&mut e.expr),
         _ => None,
     }
 }
