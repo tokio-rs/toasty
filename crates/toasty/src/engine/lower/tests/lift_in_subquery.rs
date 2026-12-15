@@ -354,3 +354,84 @@ fn assert_ordering_kept_in_subquery(
     ));
     assert_eq!(**filter_rhs, Expr::Value(value));
 }
+
+/// `Post.user.name IN ("a", "b")` moves into the subquery like a comparison:
+/// `user_id IN (SELECT id FROM user WHERE name IN ("a", "b"))`. Left in place,
+/// the relation path would lower to `NULL` and the filter would match no row.
+#[test]
+fn belongs_to_in_list_moves_into_subquery() {
+    let s = UserPostSchema::new();
+    let cx = ExprContext::new(&s.schema);
+    let post_source: stmt::Source = s.post_model.into();
+    let scoped_cx = cx.scope(&post_source);
+
+    let list = Expr::list(["a", "b"]);
+    let expr = Expr::in_list(
+        Expr::project(
+            Expr::ref_self_field(s.post_user),
+            Projection::single(s.user_name.index),
+        ),
+        list.clone(),
+    );
+
+    let lifted = try_lift_relation_path_predicate(&scoped_cx, &expr).expect("lift to succeed");
+    let filter = lifted_user_filter(&s, &lifted);
+    assert_eq!(
+        filter,
+        Expr::in_list(Expr::ref_self_field(s.user_name), list)
+    );
+}
+
+/// `Post.user.name IS NULL` keeps its subject's re-rooted form and its other
+/// fields: `user_id IN (SELECT id FROM user WHERE name IS NULL)`.
+#[test]
+fn belongs_to_is_null_moves_into_subquery() {
+    let s = UserPostSchema::new();
+    let cx = ExprContext::new(&s.schema);
+    let post_source: stmt::Source = s.post_model.into();
+    let scoped_cx = cx.scope(&post_source);
+
+    let expr = Expr::is_null(Expr::project(
+        Expr::ref_self_field(s.post_user),
+        Projection::single(s.user_name.index),
+    ));
+
+    let lifted = try_lift_relation_path_predicate(&scoped_cx, &expr).expect("lift to succeed");
+    let filter = lifted_user_filter(&s, &lifted);
+    assert_eq!(filter, Expr::is_null(Expr::ref_self_field(s.user_name)));
+}
+
+/// A predicate on a field of the model itself is not lifted.
+#[test]
+fn in_list_on_own_field_is_not_lifted() {
+    let s = UserPostSchema::new();
+    let cx = ExprContext::new(&s.schema);
+    let post_source: stmt::Source = s.post_model.into();
+    let scoped_cx = cx.scope(&post_source);
+
+    let expr = Expr::in_list(Expr::ref_self_field(s.post_id), Expr::list([1i64, 2]));
+    assert!(try_lift_relation_path_predicate(&scoped_cx, &expr).is_none());
+}
+
+/// The lifted form is `post.user_id IN (SELECT user.id FROM user WHERE <filter>)`;
+/// returns `<filter>`.
+fn lifted_user_filter(s: &UserPostSchema, lifted: &Expr) -> Expr {
+    let Expr::InSubquery(ExprInSubquery {
+        expr: lhs,
+        query,
+        negated: false,
+        relation_key: true,
+    }) = lifted
+    else {
+        panic!("expected a relation-key InSubquery, got {lifted:?}");
+    };
+    assert_eq!(**lhs, Expr::ref_self_field(s.post_user_id));
+
+    let select = query.body.as_select_unwrap();
+    assert_eq!(select.source.model_id_unwrap(), s.user_model);
+    assert_eq!(
+        select.returning,
+        Returning::Project(Expr::ref_self_field(s.user_id))
+    );
+    select.filter.expr.clone().expect("subquery filter")
+}
