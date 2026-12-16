@@ -1,5 +1,6 @@
 mod expr_and;
 mod expr_any;
+mod expr_between;
 mod expr_binary_op;
 mod expr_cast;
 mod expr_exists;
@@ -74,6 +75,7 @@ impl VisitMut for Simplify<'_> {
         let maybe_expr = match i {
             Expr::Any(expr) => self.simplify_expr_any(expr),
             Expr::And(expr) => self.simplify_expr_and(expr),
+            Expr::Between(expr) => self.simplify_expr_between(expr),
             Expr::BinaryOp(expr) => {
                 self.simplify_expr_binary_op(expr.op, &mut expr.lhs, &mut expr.rhs)
             }

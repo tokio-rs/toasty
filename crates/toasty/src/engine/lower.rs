@@ -31,7 +31,7 @@ use toasty_core::{
     stmt::{self, IntoExprTarget, VisitMut, visit_mut},
 };
 
-use crate::engine::{Engine, HirStatement, hir, simplify::Simplify, upsert};
+use crate::engine::{Engine, HirStatement, hir, simplify::Simplify, stored_operand, upsert};
 
 /// Wrap a nullable single-relation subquery so a missing row passes through as
 /// `Null`, while a present row is transformed by `present`. Used when lowering
@@ -1651,7 +1651,10 @@ impl<'a, 'b> LowerStatement<'a, 'b> {
                     return None;
                 }
 
-                let target_ty = self.capability().native_type_for(&expr_cast.ty);
+                let target_ty = self.cast_operand_storage_ty(expr_cast);
+                if let Some(result) = self.out_of_range_comparison(op, lhs, rhs, &target_ty) {
+                    return Some(result);
+                }
                 self.cast_expr(lhs, &target_ty);
                 self.cast_expr(rhs, &target_ty);
                 None
@@ -1756,22 +1759,24 @@ impl<'a, 'b> LowerStatement<'a, 'b> {
         let stmt::Expr::Cast(cast) = expr else {
             unreachable!()
         };
-        let target_ty = self.capability().native_type_for(&cast.ty);
+        let target_ty = self.cast_operand_storage_ty(cast);
 
         self.cast_expr(expr, &target_ty);
 
         match list {
             stmt::Expr::List(list) => {
+                list.items.retain(|item| match item {
+                    stmt::Expr::Value(value) => {
+                        stored_operand::to_stored(&self.expr_cx, &target_ty, value).is_some()
+                    }
+                    _ => true,
+                });
                 for item in &mut list.items {
                     self.cast_expr(item, &target_ty);
                 }
             }
             stmt::Expr::Value(stmt::Value::List(items)) => {
-                for item in items {
-                    *item = target_ty
-                        .cast(self.expr_cx.schema(), item.take())
-                        .expect("failed to cast value");
-                }
+                *items = stored_operand::to_stored_list(&self.expr_cx, &target_ty, items);
             }
             stmt::Expr::Arg(_) => {
                 let arg = list.take();
@@ -1780,6 +1785,33 @@ impl<'a, 'b> LowerStatement<'a, 'b> {
             }
             _ => todo!("expr={expr:#?}; list={list:#?}"),
         }
+    }
+
+    /// The type a comparison against `cast` is carried out in once the cast
+    /// is stripped from the column side: the type of the column it decodes.
+    fn cast_operand_storage_ty(&self, cast: &stmt::ExprCast) -> stmt::Type {
+        stored_operand::decoded_column(&self.expr_cx, cast).map_or_else(
+            || self.capability().native_type_for(&cast.ty),
+            |column| column.ty.clone(),
+        )
+    }
+
+    /// The result of comparing a cast column with a constant that the column
+    /// type `target_ty` cannot hold (see
+    /// [`stored_operand::out_of_range_comparison`]).
+    fn out_of_range_comparison(
+        &self,
+        op: stmt::BinaryOp,
+        lhs: &stmt::Expr,
+        rhs: &stmt::Expr,
+        target_ty: &stmt::Type,
+    ) -> Option<stmt::Expr> {
+        let (op, cast, value) = match (lhs, rhs) {
+            (stmt::Expr::Cast(cast), stmt::Expr::Value(value)) => (op, cast, value),
+            (stmt::Expr::Value(value), stmt::Expr::Cast(cast)) => (op.commute()?, cast, value),
+            _ => return None,
+        };
+        stored_operand::out_of_range_comparison(&self.expr_cx, op, cast, target_ty, value)
     }
 
     fn apply_lowering_filter_constraint(&self, _filter: &mut stmt::Filter) {}

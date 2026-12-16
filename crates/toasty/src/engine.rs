@@ -23,6 +23,7 @@ mod plan;
 mod select_item;
 pub(crate) use select_item::{SelectItem, SelectItems};
 mod simplify;
+mod stored_operand;
 mod ty;
 mod upsert;
 mod verify;
