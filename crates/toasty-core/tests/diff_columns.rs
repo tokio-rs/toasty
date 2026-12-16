@@ -88,6 +88,29 @@ fn add_column() {
 }
 
 #[test]
+fn added_columns_keep_declaration_order() {
+    let from_cols = vec![make_column(0, 0, "id", Type::Integer(8), false)];
+    let to_cols: Vec<_> = (0..16)
+        .map(|i| make_column(0, i, &format!("col{i}"), Type::Text, false))
+        .collect();
+
+    let from_schema = make_schema_with_columns(0, from_cols.clone());
+    let to_schema = make_schema_with_columns(0, to_cols.clone());
+    let hints = diff::RenameHints::new();
+    let cx = diff::Context::new(&from_schema, &to_schema, &hints);
+
+    let added: Vec<_> = diff::Column::diff(&cx, &from_cols, &to_cols)
+        .into_iter()
+        .filter_map(|item| match item {
+            diff::Column::Add(column) => Some(column.name.as_str()),
+            _ => None,
+        })
+        .collect();
+    let expected: Vec<_> = to_cols.iter().map(|c| c.name.as_str()).collect();
+    assert_eq!(added, expected);
+}
+
+#[test]
 fn drop_column() {
     let from_cols = vec![
         make_column(0, 0, "id", Type::Integer(8), false),

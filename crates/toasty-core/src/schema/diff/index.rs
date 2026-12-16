@@ -93,9 +93,11 @@ impl<'a> Index<'a> {
             }
         }
 
-        for index_id in create_ids {
-            changes.push(Self::Create(cx.next().index(index_id)));
-        }
+        changes.extend(
+            next.iter()
+                .filter(|index| create_ids.contains(&index.id))
+                .map(Self::Create),
+        );
 
         changes
     }

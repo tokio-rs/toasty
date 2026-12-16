@@ -76,6 +76,28 @@ fn create_table() {
 }
 
 #[test]
+fn created_tables_keep_declaration_order() {
+    let to_tables: Vec<_> = (0..16)
+        .map(|i| make_table(i, &format!("table{i}"), 1))
+        .collect();
+
+    let from_schema = make_schema(vec![]);
+    let to_schema = make_schema(to_tables.clone());
+    let hints = diff::RenameHints::new();
+    let cx = diff::Context::new(&from_schema, &to_schema, &hints);
+
+    let created: Vec<_> = diff::Table::diff(&cx, &[], &to_tables)
+        .into_iter()
+        .filter_map(|item| match item {
+            diff::Table::Create(table) => Some(table.name.as_str()),
+            _ => None,
+        })
+        .collect();
+    let expected: Vec<_> = to_tables.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(created, expected);
+}
+
+#[test]
 fn drop_table() {
     let from_tables = vec![make_table(0, "users", 2), make_table(1, "posts", 3)];
     let to_tables = vec![make_table(0, "users", 2)];

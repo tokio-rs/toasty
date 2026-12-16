@@ -300,8 +300,16 @@ fn create_multiple_tables() {
     let sql = serialize_migration(&stmts, "sqlite");
 
     assert_eq!(sql.len(), 2);
-    assert!(sql.iter().any(|s| s.contains("\"users\"")));
-    assert!(sql.iter().any(|s| s.contains("\"posts\"")));
+    assert!(
+        sql[0].starts_with("CREATE TABLE \"users\""),
+        "got: {}",
+        sql[0]
+    );
+    assert!(
+        sql[1].starts_with("CREATE TABLE \"posts\""),
+        "got: {}",
+        sql[1]
+    );
 }
 
 #[test]

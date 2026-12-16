@@ -128,6 +128,39 @@ fn create_index() {
 }
 
 #[test]
+fn created_indices_keep_declaration_order() {
+    let columns: Vec<_> = (0..16)
+        .map(|i| make_column(0, i, &format!("col{i}")))
+        .collect();
+    let to_indices: Vec<_> = (0..16)
+        .map(|i| {
+            make_index(
+                0,
+                i,
+                &format!("idx_col{i}"),
+                vec![(i, IndexOp::Eq, IndexScope::Local)],
+                false,
+            )
+        })
+        .collect();
+
+    let from_schema = make_schema_with_indices(0, columns.clone(), vec![]);
+    let to_schema = make_schema_with_indices(0, columns, to_indices.clone());
+    let hints = diff::RenameHints::new();
+    let cx = diff::Context::new(&from_schema, &to_schema, &hints);
+
+    let created: Vec<_> = diff::Index::diff(&cx, &[], &to_indices)
+        .into_iter()
+        .filter_map(|item| match item {
+            diff::Index::Create(index) => Some(index.name.as_str()),
+            _ => None,
+        })
+        .collect();
+    let expected: Vec<_> = to_indices.iter().map(|i| i.name.as_str()).collect();
+    assert_eq!(created, expected);
+}
+
+#[test]
 fn drop_index() {
     let columns = vec![make_column(0, 0, "id"), make_column(0, 1, "name")];
 
