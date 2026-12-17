@@ -4,6 +4,7 @@ use aws_config::BehaviorVersion;
 use aws_config::meta::region::RegionProviderChain;
 use aws_sdk_dynamodb::Client;
 use aws_sdk_dynamodb::config::Credentials;
+use aws_sdk_dynamodb::types::AttributeValue;
 use std::sync::{Arc, OnceLock};
 use toasty::Result;
 use toasty::models;
@@ -370,6 +371,67 @@ fn limit_offset_spans_page_boundary_gsi() {
             .await?;
 
         assert_eq!(items.len(), 100);
+
+        Ok(())
+    });
+}
+
+/// An explicit `NULL` attribute, written by another client, decodes as
+/// `None`, so null checks must treat it as absent too.
+#[test]
+fn explicit_null_attribute_is_absent() {
+    let setup = Arc::new(DynamoDbSetup::new());
+    let client = setup.get_client().clone();
+    let mut test = Test::new(setup);
+    test.run(async move |t: &mut Test| -> Result<()> {
+        #[derive(Debug, toasty::Model)]
+        struct Item {
+            #[key]
+            id: String,
+
+            bio: Option<String>,
+        }
+
+        let mut db = t.setup_db(models!(Item)).await;
+        toasty::create!(Item {
+            id: "present",
+            bio: "hello",
+        })
+        .exec(&mut db)
+        .await?;
+        client
+            .put_item()
+            .table_name(&db.schema().db.tables[0].name)
+            .item("id", AttributeValue::S("explicit_null".into()))
+            .item("bio", AttributeValue::Null(true))
+            .send()
+            .await
+            .unwrap();
+
+        let item = Item::get_by_id(&mut db, "explicit_null").await?;
+        assert!(item.bio.is_none());
+
+        let items = Item::filter(Item::fields().bio().is_none())
+            .exec(&mut db)
+            .await?;
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>(),
+            ["explicit_null"]
+        );
+
+        let items = Item::filter(Item::fields().bio().is_some())
+            .exec(&mut db)
+            .await?;
+        assert_eq!(
+            items
+                .iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>(),
+            ["present"]
+        );
 
         Ok(())
     });
