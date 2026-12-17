@@ -20,10 +20,11 @@ pub(super) fn fold_expr_cast(expr: &mut stmt::ExprCast) -> Option<Expr> {
         return None;
     }
 
-    let stmt::Expr::Value(value) = &mut *expr.expr else {
+    let stmt::Expr::Value(value) = &*expr.expr else {
         return None;
     };
 
-    let cast = expr.ty.cast(&(), value.take()).unwrap();
-    Some(cast.into())
+    // A value the target type cannot hold, such as an `i64` beyond the range
+    // of a narrower integer column, keeps its cast; lowering reports it.
+    expr.ty.cast(&(), value.clone()).ok().map(Expr::from)
 }

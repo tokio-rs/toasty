@@ -365,3 +365,32 @@ pub async fn key_lookup_out_of_column_range(test: &mut Test) -> Result<()> {
     assert_eq!(Keyed::get_by_id(&mut db, 1).await?.val, "a");
     Ok(())
 }
+
+/// Writing a value the column cannot hold is an error, not a panic or a
+/// silently wrapped value.
+#[driver_test]
+pub async fn write_value_out_of_column_range_is_error(test: &mut Test) -> Result<()> {
+    let mut db = setup(test).await;
+
+    assert_err!(Item::create().n(i64::MAX).exec(&mut db).await);
+
+    let mut item = Item::create().n(1).exec(&mut db).await?;
+    assert_err!(item.update().n(i64::MIN).exec(&mut db).await);
+    assert_eq!(Item::get_by_id(&mut db, &item.id).await?.n, 1);
+    Ok(())
+}
+
+#[driver_test(requires(sql))]
+pub async fn update_query_out_of_column_range_is_error(test: &mut Test) -> Result<()> {
+    let mut db = setup(test).await;
+
+    assert_err!(
+        Item::filter(Item::fields().n().eq(1))
+            .update()
+            .n(i64::MAX)
+            .exec(&mut db)
+            .await
+    );
+    assert_eq!(count(&mut db, Item::fields().n().eq(1)).await?, 1);
+    Ok(())
+}

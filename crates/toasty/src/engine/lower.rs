@@ -133,6 +133,7 @@ impl LoweringState<'_> {
         .visit_stmt_mut(&mut stmt);
 
         self.engine.simplify_stmt(&mut stmt);
+        self.errors.extend(failed_constant_cast(&stmt));
 
         let stmt_info = &mut self.hir[stmt_id];
         stmt_info.stmt = Some(Box::new(stmt));
@@ -2254,6 +2255,25 @@ impl<'a, 'b> LowerStatement<'a, 'b> {
             _ => todo!("cast_expr: cannot cast {expr:#?} to {target_ty:?}"),
         }
     }
+}
+
+/// The error of the first cast of a constant left in `stmt` after
+/// simplification, which folds every constant cast that succeeds. Such a cast
+/// converts a value the target type cannot hold, for example an `i64` written
+/// to a column declared `#[column(type = int(3))]`.
+fn failed_constant_cast(stmt: &stmt::Statement) -> Option<toasty_core::Error> {
+    let mut error = None;
+    stmt::visit::for_each_expr(stmt, |expr| {
+        if error.is_none()
+            && let stmt::Expr::Cast(cast) = expr
+            && let stmt::Expr::Value(value) = &*cast.expr
+            && cast.from.is_none()
+            && !cast.ty.contains_model()
+        {
+            error = cast.ty.cast(&(), value.clone()).err();
+        }
+    });
+    error
 }
 
 impl LoweringContext<'_> {
