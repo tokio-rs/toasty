@@ -3,8 +3,6 @@ use std::{
     ops,
 };
 
-use hashbrown::HashMap;
-
 use index_vec::IndexVec;
 use indexmap::{IndexMap, IndexSet};
 use toasty_core::stmt;
@@ -82,8 +80,10 @@ pub(super) struct StatementInfo {
     /// When a child statement references columns from this statement (via
     /// [`Arg::Ref`]), those columns must be included in this statement's
     /// batch-load query. The key is the child's [`StmtId`], and the value
-    /// tracks which columns are referenced.
-    pub(super) back_refs: HashMap<StmtId, BackRef>,
+    /// tracks which columns are referenced. An `IndexMap` keeps the columns
+    /// these add to the batch-load query in the order the children were
+    /// lowered.
+    pub(super) back_refs: IndexMap<StmtId, BackRef>,
 
     /// MIR node that executes this statement's database query.
     ///
@@ -154,7 +154,7 @@ impl StatementInfo {
             per_parent_offset: None,
             deps,
             args: vec![],
-            back_refs: HashMap::new(),
+            back_refs: IndexMap::new(),
             load_data_statement: Cell::new(None),
             load_data_select_items: OnceCell::new(),
             output: Cell::new(None),
