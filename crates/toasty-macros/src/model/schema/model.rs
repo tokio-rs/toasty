@@ -707,13 +707,6 @@ impl Model {
                         ));
                     };
 
-                    if !(1..=8).contains(&size) {
-                        return Err(syn::Error::new_spanned(
-                            ast,
-                            "integer enum storage width must be between 1 and 8 bytes",
-                        ));
-                    }
-
                     let max = if signed {
                         if size == 8 {
                             i64::MAX

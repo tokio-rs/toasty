@@ -318,15 +318,34 @@ impl syn::parse::Parse for ColumnType {
             };
         }
 
+        macro_rules! peek_ident_paren_width {
+            ($kw:ident, $ty:ident) => {
+                if lookahead.peek(kw::$kw) {
+                    let _kw: kw::$kw = input.parse()?;
+                    let content;
+                    parenthesized!(content in input);
+                    let lit: syn::LitInt = content.parse()?;
+                    let size: u8 = lit.base10_parse()?;
+                    if !(1..=8).contains(&size) {
+                        return Err(syn::Error::new_spanned(
+                            lit,
+                            "integer column width must be between 1 and 8 bytes",
+                        ));
+                    }
+                    return Ok(Self::$ty(size));
+                }
+            };
+        }
+
         peek_ident!(boolean, Boolean);
 
-        peek_ident_paren_int!(int, Integer);
+        peek_ident_paren_width!(int, Integer);
         peek_ident!(i8, Integer(1));
         peek_ident!(i16, Integer(2));
         peek_ident!(i32, Integer(4));
         peek_ident!(i64, Integer(8));
 
-        peek_ident_paren_int!(uint, UnsignedInteger);
+        peek_ident_paren_width!(uint, UnsignedInteger);
         peek_ident!(u8, UnsignedInteger(1));
         peek_ident!(u16, UnsignedInteger(2));
         peek_ident!(u32, UnsignedInteger(4));
