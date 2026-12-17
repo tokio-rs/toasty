@@ -106,6 +106,10 @@ none. In a comparison with a value the column cannot hold, `None` orders before
 that value: `n < i64::MAX` also matches `None`, and `n < i64::MIN` matches only
 `None`.
 
+A `belongs_to` foreign key must be stored the same way as the key it
+references. If one field declares `#[column(type = ...)]`, declare the same
+type on the other; otherwise schema creation fails.
+
 ## Default values
 
 Use `#[default(expr)]` to set a default value applied when creating a record.

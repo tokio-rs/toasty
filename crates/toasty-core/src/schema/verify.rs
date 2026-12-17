@@ -1,3 +1,4 @@
+mod foreign_key_storage;
 mod relations_are_indexed;
 
 use super::{
@@ -27,6 +28,7 @@ impl Verify<'_> {
             let super::app::Model::Root(root) = model else {
                 continue;
             };
+            self.verify_foreign_key_storage(model)?;
             for field in &root.fields {
                 self.verify_relations_are_indexed(model, field)?;
                 self.verify_auto_field_type(field);
