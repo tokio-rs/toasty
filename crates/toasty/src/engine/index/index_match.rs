@@ -71,17 +71,10 @@ impl<'stmt> IndexMatch<'stmt> {
                 _ => false,
             },
             InList(e) => self.match_expr_in_list(cx, &e.expr, expr),
-            // `IS NOT NULL` is a range, not a key value.
-            IsNull(e) if e.negated => false,
-            IsNull(e) => match &*e.expr {
-                stmt::Expr::Reference(expr_column @ stmt::ExprReference::Column(_)) => {
-                    self.match_expr_binary_op_column(cx, expr_column, expr, stmt::BinaryOp::Eq)
-                }
-                // Not a bare column reference (e.g. a projection into a
-                // `#[document]` column). Not an index match — return false
-                // rather than failing.
-                _ => false,
-            },
+            // An index holds no key for an absent value: a NoSQL index skips
+            // items without the key attribute, and a key condition cannot
+            // test for absence. `IS NOT NULL` is a range, not a key value.
+            IsNull(_) => false,
             And(and_exprs) => {
                 let matched = self.match_all_restrictions(cx, and_exprs);
 

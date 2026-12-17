@@ -322,3 +322,22 @@ pub async fn filter_option_id_is_none(test: &mut Test) -> Result<()> {
 
     Ok(())
 }
+
+/// An index never holds a key for an absent value (DynamoDB indexes skip
+/// items without the key attribute), so `is_none()` on an indexed field
+/// must not be answered from the index.
+#[driver_test(scenario(crate::scenarios::has_many_nullable_fk), requires(scan))]
+pub async fn filter_indexed_option_is_none(test: &mut Test) -> Result<()> {
+    let mut db = setup(test).await;
+
+    let user = User::create().exec(&mut db).await?;
+    user.todos().create().title("owned").exec(&mut db).await?;
+    Todo::create().title("orphan").exec(&mut db).await?;
+
+    let todos = Todo::filter(Todo::fields().user_id().is_none())
+        .exec(&mut db)
+        .await?;
+    assert_struct!(todos, [{ title: "orphan" }]);
+
+    Ok(())
+}
