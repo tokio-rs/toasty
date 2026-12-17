@@ -316,11 +316,20 @@ impl Expand<'_> {
     /// Generate the `Load::reload` trait method implementation for a root model.
     pub(super) fn expand_reload_trait_method(&self) -> TokenStream {
         let toasty = &self.toasty;
+        let model_ident = &self.model.ident;
         let reload_arms = self.expand_reload_match_arms();
 
         quote! {
             fn reload(target: &mut Self, value: #toasty::core::stmt::Value) -> #toasty::Result<()> {
-                for (field, value) in value.into_sparse_record().into_iter() {
+                // An instance update that matched no row (it was deleted) returns `Null`.
+                let sparse = match value {
+                    #toasty::core::stmt::Value::SparseRecord(sparse) => sparse,
+                    #toasty::core::stmt::Value::Null => {
+                        return Err(#toasty::Error::record_not_found(stringify!(#model_ident)));
+                    }
+                    value => return Err(#toasty::Error::type_conversion(value, stringify!(#model_ident))),
+                };
+                for (field, value) in sparse.into_iter() {
                     match field {
                         #reload_arms
                         _ => todo!("handle unknown field id in reload after update"),
