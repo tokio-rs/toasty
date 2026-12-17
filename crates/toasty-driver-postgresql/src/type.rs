@@ -7,14 +7,14 @@ pub(crate) fn to_postgres_type(ty: &db::Type) -> &'static Type {
         db::Type::Boolean => &Type::BOOL,
         db::Type::Float(4) => &Type::FLOAT4,
         db::Type::Float(8) => &Type::FLOAT8,
-        db::Type::Integer(1) => &Type::INT2,
-        db::Type::Integer(2) => &Type::INT2,
-        db::Type::Integer(4) => &Type::INT4,
-        db::Type::Integer(8) => &Type::INT8,
+        // Same widths as the column DDL: `int(N)` and `uint(N)` may use any
+        // width from 1 to 8 bytes.
+        db::Type::Integer(1..=2) => &Type::INT2,
+        db::Type::Integer(3..=4) => &Type::INT4,
+        db::Type::Integer(5..=8) => &Type::INT8,
         db::Type::UnsignedInteger(1) => &Type::INT2,
         db::Type::UnsignedInteger(2) => &Type::INT4,
-        db::Type::UnsignedInteger(4) => &Type::INT8,
-        db::Type::UnsignedInteger(8) => &Type::INT8,
+        db::Type::UnsignedInteger(3..=8) => &Type::INT8,
         db::Type::Text | db::Type::VarChar(_) => &Type::TEXT,
         db::Type::Uuid => &Type::UUID,
         db::Type::Numeric(_) => &Type::NUMERIC,
@@ -64,5 +64,22 @@ pub(crate) fn array_type_of(elem: &Type) -> &'static Type {
         Type::MACADDR => &Type::MACADDR_ARRAY,
         Type::MACADDR8 => &Type::MACADDR8_ARRAY,
         _ => todo!("no PostgreSQL array type for element type {elem:?}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn integer_widths_match_column_ddl() {
+        let (int2, int4, int8) = (&Type::INT2, &Type::INT4, &Type::INT8);
+        let signed = [int2, int2, int4, int4, int8, int8, int8, int8];
+        let unsigned = [int2, int4, int8, int8, int8, int8, int8, int8];
+
+        for (size, (signed, unsigned)) in (1..=8).zip(signed.into_iter().zip(unsigned)) {
+            assert_eq!(to_postgres_type(&db::Type::Integer(size)), signed);
+            assert_eq!(to_postgres_type(&db::Type::UnsignedInteger(size)), unsigned);
+        }
     }
 }
