@@ -59,11 +59,9 @@ impl Connection {
                 } else {
                     None
                 })
-                .set_expression_attribute_values(if condition_expression.is_some() {
-                    Some(expr_attrs.attr_values)
-                } else {
-                    None
-                })
+                .set_expression_attribute_values(
+                    (!expr_attrs.attr_values.is_empty()).then_some(expr_attrs.attr_values),
+                )
                 .set_condition_expression(condition_expression);
 
             if has_condition || filter_expr.is_some() {
@@ -191,7 +189,9 @@ impl Connection {
                         .set_key(Some(ddb_key(table, key)))
                         .condition_expression(unique_condition_expression)
                         .set_expression_attribute_names(Some(expression_names))
-                        .set_expression_attribute_values(Some(expression_values))
+                        .set_expression_attribute_values(
+                            (!expression_values.is_empty()).then_some(expression_values),
+                        )
                         .build()
                         .unwrap(),
                 )

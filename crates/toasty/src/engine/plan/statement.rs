@@ -1794,6 +1794,11 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
             let f = stmt.filter_expr_unwrap();
             if f.is_true() { None } else { Some(f.clone()) }
         };
+
+        if !stmt.is_query() {
+            return Ok(self.plan_scan_mutation(&stmt, table_id, row_filter, &ty));
+        }
+
         let (_, inputs) = self.rewrite_exprs_for_mir(row_filter.iter_mut(), 0);
         self.legalize_kv_expr(&mut row_filter);
 
@@ -1807,6 +1812,42 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
             limit,
             ty,
         }))
+    }
+
+    /// Plans an update or delete that no index covers: scans the table for
+    /// the primary keys of matching rows, then mutates each by key. The
+    /// mutation re-checks the filter when it reads no other statement's
+    /// output, so a row changed after the scan is left alone.
+    fn plan_scan_mutation(
+        &mut self,
+        stmt: &stmt::Statement,
+        table_id: db::TableId,
+        row_filter: Option<stmt::Expr>,
+        ty: &stmt::Type,
+    ) -> mir::NodeId {
+        let table = self.planner.engine.schema.db.table(table_id);
+        let key_columns = table
+            .primary_key
+            .columns
+            .iter()
+            .map(|column| stmt::ExprReference::column(0, column.index))
+            .collect();
+
+        let mut scan_filter = row_filter.clone();
+        let (_, inputs) = self.rewrite_exprs_for_mir(scan_filter.iter_mut(), 0);
+        let recheck_filter = row_filter.filter(|_| inputs.is_empty());
+        self.legalize_kv_expr(&mut scan_filter);
+
+        let keys = self.insert_mir_with_deps(mir::Scan {
+            inputs,
+            table: table_id,
+            columns: key_columns,
+            row_filter: scan_filter,
+            limit: None,
+            ty: self.table_primary_key_ty(table_id),
+        });
+
+        self.insert_mutation_by_key(stmt, table_id, keys, recheck_filter, ty)
     }
 
     fn plan_primary_key_execution(
@@ -2052,34 +2093,60 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                     ty: ty.clone(),
                 })
             }
+            stmt::Statement::Delete(_) => {
+                let filter = index_plan.result_filter.take();
+                self.insert_mutation_by_key(
+                    stmt,
+                    index_plan.table_id(),
+                    get_by_key_input,
+                    filter,
+                    ty,
+                )
+            }
+            stmt::Statement::Update(_) => {
+                // If there is a pre-filter, filter the key input on it: a
+                // false pre-filter drops every key, causing UpdateByKey to
+                // naturally no-op.
+                let filtered_input = self.apply_pre_filter(get_by_key_input, index_plan);
+                let filter = index_plan.result_filter.take();
+                self.insert_mutation_by_key(stmt, index_plan.table_id(), filtered_input, filter, ty)
+            }
+            _ => todo!("stmt={stmt:#?}"),
+        }
+    }
+
+    /// Applies the update or delete `stmt` to each primary key `keys`
+    /// produces, skipping keys whose row no longer matches `filter`.
+    fn insert_mutation_by_key(
+        &mut self,
+        stmt: &stmt::Statement,
+        table: db::TableId,
+        keys: mir::NodeId,
+        mut filter: Option<stmt::Expr>,
+        ty: &stmt::Type,
+    ) -> mir::NodeId {
+        self.legalize_kv_expr(&mut filter);
+
+        match stmt {
             stmt::Statement::Delete(delete_stmt) => {
-                let mut filter = index_plan.result_filter.take();
-                self.legalize_kv_expr(&mut filter);
                 let mut condition = delete_stmt.condition.expr.clone();
                 self.legalize_kv_expr(&mut condition);
 
                 self.insert_mir_with_deps(mir::DeleteByKey {
-                    input: get_by_key_input,
-                    table: index_plan.table_id(),
+                    input: keys,
+                    table,
                     filter,
                     condition,
                     ty: stmt::Type::Unit,
                 })
             }
             stmt::Statement::Update(update_stmt) => {
-                // If there is a pre-filter, filter the key input on it: a
-                // false pre-filter drops every key, causing UpdateByKey to
-                // naturally no-op.
-                let filtered_input = self.apply_pre_filter(get_by_key_input, index_plan);
-
-                let mut filter = index_plan.result_filter.take();
-                self.legalize_kv_expr(&mut filter);
                 let mut condition = update_stmt.condition.expr.clone();
                 self.legalize_kv_expr(&mut condition);
 
                 self.insert_mir_with_deps(mir::UpdateByKey {
-                    input: filtered_input,
-                    table: index_plan.table_id(),
+                    input: keys,
+                    table,
                     // Document values in the assignments are already named:
                     // the mapping's lowering casts converted them during
                     // statement lowering/simplification.
@@ -2090,7 +2157,7 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                     ty: ty.clone(),
                 })
             }
-            _ => todo!("stmt={stmt:#?}"),
+            _ => unreachable!("only updates and deletes mutate by key; stmt={stmt:#?}"),
         }
     }
 

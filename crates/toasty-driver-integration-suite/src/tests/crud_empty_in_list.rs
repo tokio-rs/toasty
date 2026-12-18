@@ -198,20 +198,18 @@ pub async fn empty_in_list_combined_in_mutation(t: &mut Test) -> Result<()> {
         .await?;
     assert_eq!(names_and_counters!(&mut db).len(), 2);
 
-    if t.capability().sql() {
-        Item::filter(empty().not())
-            .update()
-            .n(8)
-            .exec(&mut db)
-            .await?;
-        assert_eq!(
-            names_and_counters!(&mut db),
-            vec![("a".to_string(), 8), ("b".to_string(), 8)]
-        );
+    Item::filter(empty().not())
+        .update()
+        .n(8)
+        .exec(&mut db)
+        .await?;
+    assert_eq!(
+        names_and_counters!(&mut db),
+        vec![("a".to_string(), 8), ("b".to_string(), 8)]
+    );
 
-        Item::filter(empty().not()).delete().exec(&mut db).await?;
-        assert!(names_and_counters!(&mut db).is_empty());
-    }
+    Item::filter(empty().not()).delete().exec(&mut db).await?;
+    assert!(names_and_counters!(&mut db).is_empty());
 
     Ok(())
 }
