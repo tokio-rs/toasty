@@ -64,7 +64,7 @@ fn query_all() {
     assert_struct!(sel, {
         source: core_stmt::Source::Model({ via: None }),
         filter: {
-            expr: Some(core_stmt::Expr::Value(core_stmt::Value::Bool(true))),
+            expr: None,
         },
         returning: core_stmt::Returning::Model { include: [] },
     });

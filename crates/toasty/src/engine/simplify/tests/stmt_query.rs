@@ -1,6 +1,8 @@
 use super::test_schema;
 use crate::engine::simplify::Simplify;
-use toasty_core::stmt::{self, Direction, Limit, LimitOffset, OrderBy, OrderByExpr, Query, Values};
+use toasty_core::stmt::{
+    self, Direction, Limit, LimitOffset, OrderBy, OrderByExpr, Query, Values, VisitMut,
+};
 
 #[test]
 fn null_filter_query_is_empty() {
@@ -92,4 +94,16 @@ fn non_empty_query_keeps_order_by_and_limit() {
 
     assert!(query.order_by.is_some());
     assert!(query.limit.is_some());
+}
+
+#[test]
+fn true_filter_matches_all() {
+    let schema = test_schema();
+    let mut simplify = Simplify::new(&schema, &toasty_core::driver::Capability::SQLITE);
+
+    // `filter(true AND true)` folds to `true`, which becomes `Filter::ALL`
+    let mut filter = stmt::Filter::new(stmt::Expr::and(true, true));
+    simplify.visit_filter_mut(&mut filter);
+
+    assert_eq!(filter, stmt::Filter::ALL);
 }

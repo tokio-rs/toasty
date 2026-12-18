@@ -1528,7 +1528,7 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                     index: 0,
                 }
                 .into(),
-                filter: stmt::Filter::new(true),
+                filter: stmt::Filter::ALL,
                 returning: stmt::Returning::Project(conditional_probe_projection(cte_column(0, 0))),
                 distinct: false,
                 group_by: Some(stmt::GroupBy::implicit()),
@@ -1601,7 +1601,7 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                     index: 1,
                 }
                 .into(),
-                filter: stmt::Filter::new(true),
+                filter: stmt::Filter::ALL,
                 returning: stmt::Returning::Project(stmt::Expr::record_from_vec(vec![
                     cte_column(0, 0),
                     cte_column(0, 1),
@@ -1639,7 +1639,7 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
                         }],
                     },
                 ),
-                filter: stmt::Filter::new(true),
+                filter: stmt::Filter::ALL,
                 returning: stmt::Returning::Project(stmt::Expr::record_from_vec(columns)),
                 distinct: false,
                 group_by: None,
@@ -1703,10 +1703,7 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
             .take()
             .expect("conditional write without condition");
 
-        let filter = stmt
-            .filter()
-            .and_then(|filter| filter.expr.clone())
-            .expect("conditional write without filter");
+        let filter = stmt.filter_or_default().as_expr().clone();
 
         let source = match &stmt {
             stmt::Statement::Update(update) => stmt::Source::table(update.target.as_table_unwrap()),
@@ -1793,10 +1790,7 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
             )));
         }
 
-        let mut row_filter = {
-            let f = stmt.filter_expr_unwrap();
-            if f.is_true() { None } else { Some(f.clone()) }
-        };
+        let mut row_filter = stmt.filter().and_then(|f| f.expr.clone());
         let (_, inputs) = self.rewrite_exprs_for_mir(row_filter.iter_mut(), 0);
         self.legalize_kv_expr(&mut row_filter);
 
