@@ -61,26 +61,31 @@ impl OidCache {
         // same-named enums in schemas outside the search path — under
         // schema-per-tenant setups the cache could then bind the wrong
         // schema's OID.
+        //
+        // PostgreSQL truncates a type name past 63 bytes, so `typname` can
+        // differ from the declared name. The cache is keyed by the declared
+        // name, which `to_regtype` truncates the same way.
         let rows = client
             .query(
-                "SELECT t.typname, t.oid, t.typarray, n.nspname, \
+                "SELECT name, t.typname, t.oid, t.typarray, n.nspname, \
                         array_agg(e.enumlabel ORDER BY e.enumsortorder) \
                  FROM unnest($1::text[]) AS name \
                  JOIN pg_type t ON t.oid = to_regtype(quote_ident(name))::oid \
                  JOIN pg_namespace n ON n.oid = t.typnamespace \
                  JOIN pg_enum e ON e.enumtypid = t.oid \
-                 GROUP BY t.typname, t.oid, t.typarray, n.nspname",
+                 GROUP BY name, t.typname, t.oid, t.typarray, n.nspname",
                 &[&uncached],
             )
             .await
             .map_err(toasty_core::Error::driver_operation_failed)?;
 
         for row in &rows {
-            let name: String = row.get(0);
-            let oid: u32 = row.get(1);
-            let array_oid: u32 = row.get(2);
-            let schema: String = row.get(3);
-            let variants: Vec<String> = row.get(4);
+            let declared_name: String = row.get(0);
+            let name: String = row.get(1);
+            let oid: u32 = row.get(2);
+            let array_oid: u32 = row.get(3);
+            let schema: String = row.get(4);
+            let variants: Vec<String> = row.get(5);
 
             let enum_type = Type::new(name.clone(), oid, Kind::Enum(variants), schema.clone());
             let array_type = Type::new(
@@ -89,8 +94,8 @@ impl OidCache {
                 Kind::Array(enum_type.clone()),
                 schema,
             );
-            self.enum_types.insert(name.clone(), enum_type);
-            self.enum_array_types.insert(name, array_type);
+            self.enum_types.insert(declared_name.clone(), enum_type);
+            self.enum_array_types.insert(declared_name, array_type);
         }
 
         Ok(())
