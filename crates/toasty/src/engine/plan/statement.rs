@@ -999,13 +999,10 @@ impl<'a, 'b> PlanStatement<'a, 'b> {
             )));
         }
 
-        // A bounded delete with `LIMIT 0` removes nothing: plan it as a
-        // constant so no data statement reaches the driver. A counted delete
-        // folds to its result, `0`, and needs no `CountRows`.
-        if let stmt::Statement::Delete(delete) = &stmt
-            && let Some(stmt::Limit::Offset(limit)) = &delete.limit
-            && limit.limit.as_i64_literal() == Some(0)
-        {
+        // A mutation matching no rows changes nothing: plan it as a constant
+        // so no data statement reaches the driver. A counted delete folds to
+        // its result, `0`, and needs no `CountRows`.
+        if mutates_no_rows(&stmt) {
             if matches!(returning, Some(stmt::Returning::Count)) {
                 *returning = None;
                 return Ok(self.insert_const(stmt::Value::U64(0), stmt::Type::U64));
@@ -2557,6 +2554,18 @@ fn conditional_probe_projection(condition: stmt::Expr) -> stmt::Expr {
         }
         .into(),
     ])
+}
+
+/// Whether `stmt` is an update or delete that matches no rows: its filter is
+/// `false`, or it is a delete bounded by `LIMIT 0`.
+fn mutates_no_rows(stmt: &stmt::Statement) -> bool {
+    let zero_limit = |limit: &Option<stmt::Limit>| matches!(limit, Some(stmt::Limit::Offset(limit)) if limit.limit.as_i64_literal() == Some(0));
+
+    match stmt {
+        stmt::Statement::Update(update) => update.filter.is_false(),
+        stmt::Statement::Delete(delete) => delete.filter.is_false() || zero_limit(&delete.limit),
+        _ => false,
+    }
 }
 
 /// Extract limit/pagination bounds from a query statement for use with
