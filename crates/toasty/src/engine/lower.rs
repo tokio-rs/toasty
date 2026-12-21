@@ -1062,7 +1062,16 @@ impl visit_mut::VisitMut for LowerStatement<'_, '_> {
                 // run here.
                 self.state.engine.simplify_stmt(&mut *expr_stmt.stmt);
 
+                // A batched query that produces one record (e.g. a `belongs_to`
+                // or a `.first()`) still loads a list of rows. In a returning
+                // clause, the nested merge unwraps the row.
+                let unwrap_row = self.cx.is_statement() && loads_single_row(&expr_stmt.stmt);
+
                 *expr = self.new_sub_statement(source_id, target_id, expr_stmt.stmt);
+
+                if unwrap_row {
+                    *expr = Self::single_relation_from_load(expr.take());
+                }
 
                 if self.state.hir[target_id].independent {
                     self.curr_stmt_info()
@@ -2243,6 +2252,21 @@ impl LoweringContext<'_> {
 
     fn is_statement(&self) -> bool {
         matches!(self, LoweringContext::Statement)
+    }
+}
+
+/// Returns `true` if `stmt` is a query that is expected to produce one record
+/// and whose output is a list of rows.
+///
+/// A non-empty `VALUES` body (e.g. a nested batch) is the output value itself
+/// and not a list of rows.
+fn loads_single_row(stmt: &stmt::Statement) -> bool {
+    match stmt {
+        stmt::Statement::Query(query) => {
+            query.single
+                && !matches!(&query.body, stmt::ExprSet::Values(values) if !values.rows.is_empty())
+        }
+        _ => false,
     }
 }
 

@@ -253,3 +253,73 @@ pub async fn batch_scoped_delete_with_root_update(t: &mut Test) -> Result<()> {
 
     Ok(())
 }
+
+/// Batch the `belongs_to` queries of several records in a `Vec`. Each query
+/// produces one record instead of a list.
+#[driver_test(
+    requires(scan),
+    scenario(crate::scenarios::has_many_belongs_to::id_uuid)
+)]
+pub async fn batch_vec_of_belongs_to(t: &mut Test) -> Result<()> {
+    let mut db = setup(t).await;
+
+    let u1 = User::create().name("u1").exec(&mut db).await?;
+    let u2 = User::create().name("u2").exec(&mut db).await?;
+    let t1 = u1.todos().create().title("t1").exec(&mut db).await?;
+    let t2 = u2.todos().create().title("t2").exec(&mut db).await?;
+
+    let users: Vec<User> = toasty::batch(vec![t1.user(), t2.user(), t1.user()])
+        .exec(&mut db)
+        .await?;
+
+    assert_struct!(users, [{ name: "u1" }, { name: "u2" }, { name: "u1" }]);
+
+    Ok(())
+}
+
+/// Batch a `belongs_to` query with a `has_many` query and a nested batch.
+#[driver_test(
+    requires(scan),
+    scenario(crate::scenarios::has_many_belongs_to::id_uuid)
+)]
+pub async fn batch_belongs_to_with_has_many(t: &mut Test) -> Result<()> {
+    let mut db = setup(t).await;
+
+    let user = User::create().name("u1").exec(&mut db).await?;
+    let todo = user.todos().create().title("t1").exec(&mut db).await?;
+
+    let (owner, todos, nested): (User, Vec<Todo>, Vec<User>) =
+        toasty::batch((todo.user(), user.todos(), [todo.user()]))
+            .exec(&mut db)
+            .await?;
+
+    assert_eq!(owner.id, user.id);
+    assert_struct!(todos, [{ title: "t1" }]);
+    assert_struct!(nested, [{ name: "u1" }]);
+
+    Ok(())
+}
+
+/// Batch optional `belongs_to` queries where one foreign key is `NULL`.
+#[driver_test(requires(scan), scenario(crate::scenarios::has_many_nullable_fk))]
+pub async fn batch_vec_of_optional_belongs_to(t: &mut Test) -> Result<()> {
+    let mut db = setup(t).await;
+
+    let user = User::create().exec(&mut db).await?;
+    let owned = Todo::create()
+        .title("owned")
+        .user(&user)
+        .exec(&mut db)
+        .await?;
+    let orphan = Todo::create().title("orphan").exec(&mut db).await?;
+
+    let users: Vec<Option<User>> = toasty::batch(vec![owned.user(), orphan.user()])
+        .exec(&mut db)
+        .await?;
+
+    assert_eq!(users.len(), 2);
+    assert_eq!(users[0].as_ref().map(|u| u.id), Some(user.id));
+    assert!(users[1].is_none());
+
+    Ok(())
+}

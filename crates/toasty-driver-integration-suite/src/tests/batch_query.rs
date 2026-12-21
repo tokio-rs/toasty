@@ -119,3 +119,45 @@ pub async fn batch_select_and_create(t: &mut Test) -> Result<()> {
 
     Ok(())
 }
+
+/// `first()` and `one()` queries produce a single record in a batch as well.
+#[driver_test(requires(scan), scenario(crate::scenarios::two_models))]
+pub async fn batch_single_record_queries(t: &mut Test) -> Result<()> {
+    let mut db = setup(t).await;
+
+    User::create().name("Alice").exec(&mut db).await?;
+
+    let (one, first, missing): (User, Option<User>, Option<User>) = toasty::batch((
+        User::filter_by_name("Alice").one(),
+        User::filter_by_name("Alice").first(),
+        User::filter_by_name("nobody").first(),
+    ))
+    .exec(&mut db)
+    .await?;
+
+    assert_eq!(one.name, "Alice");
+    assert_eq!(first.map(|user| user.name).as_deref(), Some("Alice"));
+    assert!(missing.is_none());
+
+    Ok(())
+}
+
+/// A `one()` query without a match fails the batch, as it does on its own.
+#[driver_test(requires(scan), scenario(crate::scenarios::two_models))]
+pub async fn batch_one_without_match(t: &mut Test) -> Result<()> {
+    let mut db = setup(t).await;
+
+    User::create().name("Alice").exec(&mut db).await?;
+
+    let err = toasty::batch((
+        User::filter_by_name("Alice"),
+        User::filter_by_name("nobody").one(),
+    ))
+    .exec(&mut db)
+    .await
+    .unwrap_err();
+
+    assert!(err.is_record_not_found(), "err={err}");
+
+    Ok(())
+}
