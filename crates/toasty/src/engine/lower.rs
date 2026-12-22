@@ -742,7 +742,15 @@ impl visit_mut::VisitMut for LowerStatement<'_, '_> {
             stmt::Expr::InList(_) => {
                 self.lower_in_list(expr);
             }
-            stmt::Expr::Not(e) if matches!(*e.expr, stmt::Expr::InList(_)) => {
+            stmt::Expr::Not(e)
+                if matches!(
+                    *e.expr,
+                    stmt::Expr::InList(_)
+                        | stmt::Expr::Between(_)
+                        | stmt::Expr::Like(_)
+                        | stmt::Expr::StartsWith(_)
+                ) =>
+            {
                 let holds_when_absent = self.lower_negated_predicate(&mut e.expr);
 
                 // If the inner is still an InList (not yet rewritten because

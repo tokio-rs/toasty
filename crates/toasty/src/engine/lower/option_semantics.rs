@@ -298,9 +298,9 @@ pub(super) fn equal_or_both_absent(lhs: Expr, rhs: Expr) -> Expr {
 }
 
 /// The extra condition under which `NOT predicate` holds because the
-/// predicate's lowered subject is absent. A membership in a literal list of
-/// present candidates is `false` for an absent subject, so its negation is
-/// `true`; SQL leaves it unknown.
+/// predicate's lowered subject is absent. A range or string match, and a
+/// membership in a literal list of present candidates, is `false` for an
+/// absent subject, so its negation is `true`; SQL leaves both unknown.
 /// `None` for other predicates and for a subject that is always present.
 pub(super) fn negation_holds_when_absent(
     cx: &stmt::ExprContext<'_>,
@@ -308,6 +308,9 @@ pub(super) fn negation_holds_when_absent(
 ) -> Option<Expr> {
     let subject = match predicate {
         Expr::InList(e) if list_is_present(&e.list) => &e.expr,
+        Expr::Between(e) => &e.expr,
+        Expr::Like(e) => &e.expr,
+        Expr::StartsWith(e) => &e.expr,
         _ => return None,
     };
     absent(cx, subject)

@@ -19,6 +19,7 @@ pub mod crud_option_filter;
 pub mod crud_option_in_list_none;
 pub mod crud_option_in_query_none;
 pub mod crud_option_ne_present;
+pub mod crud_option_negated_predicates;
 pub mod crud_option_not_in;
 pub mod crud_option_ordered_present;
 pub mod crud_option_tuple_in_query;

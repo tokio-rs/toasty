@@ -192,6 +192,8 @@ and `.le(5)` match records whose field is `None`, `.gt(5)` and `.ge(5)` do
 not, and `.gt(5).not()` matches the same records as `.le(5)`.
 `.between(low, high)` matches the same records as `.ge(low)` and `.le(high)`
 together, including when a bound is an optional field that is `None`.
+`.starts_with()`, `.like()` and `.between()` with present bounds never match
+`None`, so their `.not()` does.
 
 Memberships follow the same rules. A `None` returned by the subquery of
 `.in_query()` matches absent values, and `.not()` on an `.in_list()` or
