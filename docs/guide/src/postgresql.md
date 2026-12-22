@@ -25,9 +25,25 @@ let db = toasty::Db::builder()
     .await?;
 ```
 
-TLS support is on by default through the driver's `tls` feature, which
-pulls in `rustls`. To build the driver without TLS, depend on
-`toasty-driver-postgresql` directly with `default-features = false`.
+TLS uses `rustls` (with the `ring` crypto provider) by default.
+
+To select `aws-lc-rs` instead:
+
+```toml
+[dependencies]
+toasty = { version = "{{toasty_version}}", default-features = false, features = ["postgresql", "rustls-aws-lc-rs"] }
+```
+
+To build without TLS:
+
+```toml
+[dependencies]
+toasty = { version = "{{toasty_version}}", default-features = false, features = ["postgresql"] }
+```
+
+When depending on `toasty-driver-postgresql` directly, enable `rustls-ring`
+(default), `rustls-aws-lc-rs`, or `tls` (if you install your own process-default
+`rustls::crypto::CryptoProvider`).
 
 ## Connection URL options
 

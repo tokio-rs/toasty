@@ -26,8 +26,15 @@ let db = toasty::Db::builder()
     .await?;
 ```
 
-The URL must include a database name in the path. TLS uses rustls by
-default.
+The URL must include a database name in the path. TLS uses `rustls` (with
+the `ring` crypto provider) by default.
+
+To select `aws-lc-rs` instead:
+
+```toml
+[dependencies]
+toasty = { version = "{{toasty_version}}", default-features = false, features = ["mysql", "rustls-aws-lc-rs"] }
+```
 
 To select native TLS instead:
 

@@ -82,7 +82,7 @@ toasty-sql = { version = "0.12.0", path = "crates/toasty-sql" }
 # Driver implementations
 toasty-driver-dynamodb = { version = "0.12.0", path = "crates/toasty-driver-dynamodb" }
 toasty-driver-mysql = { version = "0.12.0", path = "crates/toasty-driver-mysql", default-features = false }
-toasty-driver-postgresql = { version = "0.12.0", path = "crates/toasty-driver-postgresql" }
+toasty-driver-postgresql = { version = "0.12.0", path = "crates/toasty-driver-postgresql", default-features = false }
 toasty-driver-sqlite = { version = "0.12.0", path = "crates/toasty-driver-sqlite" }
 toasty-driver-turso = { version = "0.12.0", path = "crates/toasty-driver-turso" }
 
@@ -153,7 +153,7 @@ proptest = "1"
 tokio = { version = "1.50", default-features = false, features = ["macros", "rt", "sync", "time"] }
 tokio-postgres = "0.7.17"
 tokio-postgres-rustls = { version = "0.14.0", default-features = false }
-rustls = { version = "0.23", default-features = false, features = ["std", "ring"] }
+rustls = { version = "0.23", default-features = false, features = ["std"] }
 rustls-platform-verifier = "0.7"
 rustls-pemfile = "2"
 rustls-webpki = { version = "0.103", default-features = false, features = ["alloc", "std"] }
