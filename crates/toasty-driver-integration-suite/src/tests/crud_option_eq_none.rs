@@ -1,6 +1,6 @@
 //! Comparing an `Option` field with `None` follows Rust's rules: `eq(None)`
-//! matches absent values like `is_none()`, and `ne(None)` matches present
-//! values like `is_some()`.
+//! matches absent values like `is_none()`, `ne(None)` matches present
+//! values like `is_some()`, and `None` orders before every present value.
 
 use crate::prelude::*;
 
@@ -63,6 +63,59 @@ pub async fn filter_option_eq_none_query_macro(t: &mut Test) -> Result<()> {
         .exec(&mut db)
         .await?;
     assert_struct!(items, #({ name: "Alice" }, { name: "Charlie" }));
+
+    Ok(())
+}
+
+/// `None` orders before every present value, as in Rust.
+#[driver_test(scenario(crate::scenarios::in_list_item), requires(scan))]
+pub async fn filter_option_ordered_against_none(t: &mut Test) -> Result<()> {
+    let mut db = setup(t).await;
+    toasty::create!(Item::[
+        { name: "Alice", n: 1, bio: "Likes Rust" },
+        { name: "Bob", n: 2 },
+    ])
+    .exec(&mut db)
+    .await?;
+
+    let items = Item::filter(Item::fields().bio().gt(None::<String>))
+        .exec(&mut db)
+        .await?;
+    assert_struct!(items, [{ name: "Alice" }]);
+
+    let items = Item::filter(Item::fields().bio().le(None::<String>))
+        .exec(&mut db)
+        .await?;
+    assert_struct!(items, [{ name: "Bob" }]);
+
+    let items = Item::filter(Item::fields().bio().ge(None::<String>))
+        .exec(&mut db)
+        .await?;
+    assert_struct!(items, #({ name: "Alice" }, { name: "Bob" }));
+
+    let items = Item::filter(Item::fields().bio().lt(None::<String>))
+        .exec(&mut db)
+        .await?;
+    assert!(items.is_empty());
+
+    let items = toasty::query!(Item filter .bio > #(None::<String>))
+        .exec(&mut db)
+        .await?;
+    assert_struct!(items, [{ name: "Alice" }]);
+
+    let items = Item::filter(Item::fields().bio().between(None::<String>, None::<String>))
+        .exec(&mut db)
+        .await?;
+    assert_struct!(items, [{ name: "Bob" }]);
+
+    let items = Item::filter(
+        Item::fields()
+            .bio()
+            .between(Some("A".to_string()), None::<String>),
+    )
+    .exec(&mut db)
+    .await?;
+    assert!(items.is_empty());
 
     Ok(())
 }

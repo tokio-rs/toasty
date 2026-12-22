@@ -21,6 +21,10 @@ use toasty_core::stmt::{self, Expr, Value, VisitMut};
 /// statement into presence checks:
 ///
 /// - `x = None` becomes `x IS NULL` and `x != None` becomes `x IS NOT NULL`
+/// - `x <= None` becomes `x IS NULL` and `x > None` becomes `x IS NOT NULL`
+/// - `x < None` becomes `false` and `x >= None` becomes `true`
+/// - `x BETWEEN a AND b` with a `None` bound becomes `x >= a AND x <= b`,
+///   each side rewritten as above
 /// - `x IN (None, a, ..)` becomes `x IS NULL OR x IN (a, ..)`
 pub(super) fn rewrite_none_comparisons(stmt: &mut stmt::Statement) {
     NoneComparisons.visit_stmt_mut(stmt);
@@ -34,6 +38,7 @@ impl VisitMut for NoneComparisons {
 
         let rewritten = match expr {
             Expr::BinaryOp(e) => none_comparison(e.op, &mut e.lhs, &mut e.rhs),
+            Expr::Between(e) => between_none(e),
             Expr::InList(e) => in_list_none(e),
             _ => None,
         };
@@ -57,10 +62,28 @@ pub(super) fn none_comparison(op: stmt::BinaryOp, lhs: &mut Expr, rhs: &mut Expr
     };
 
     match op {
-        Eq => Some(Expr::is_null(operand.take())),
-        Ne => Some(Expr::not(Expr::is_null(operand.take()))),
-        _ => None,
+        Eq | Le => Some(Expr::is_null(operand.take())),
+        Ne | Gt => Some(Expr::not(Expr::is_null(operand.take()))),
+        Lt | Ge if operand.is_stable() => Some((op == Ge).into()),
+        Lt | Ge | Add | Sub => None,
     }
+}
+
+fn between_none(between: &mut stmt::ExprBetween) -> Option<Expr> {
+    if !between.expr.is_stable() || !(between.low.is_value_null() || between.high.is_value_null()) {
+        return None;
+    }
+
+    let bound = |op, bound: &mut Expr| {
+        let mut expr = (*between.expr).clone();
+        let mut bound = bound.take();
+        none_comparison(op, &mut expr, &mut bound)
+            .unwrap_or_else(|| Expr::binary_op(expr, op, bound))
+    };
+    let low = bound(stmt::BinaryOp::Ge, &mut between.low);
+    let high = bound(stmt::BinaryOp::Le, &mut between.high);
+
+    Some(Expr::and(low, high))
 }
 
 fn in_list_none(in_list: &mut stmt::ExprInList) -> Option<Expr> {

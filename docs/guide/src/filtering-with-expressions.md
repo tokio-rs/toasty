@@ -176,9 +176,11 @@ These methods are only available on paths to `Option<T>` fields. Calling
 Comparing an `Option<T>` field with `None` follows Rust's rules rather than
 SQL's: `.eq(None)` matches the same records as `.is_none()`, `.ne(None)` the
 same records as `.is_some()`, and a `None` candidate in `.in_list()` matches
-absent values. For an optional `belongs_to` relation, `.eq(None)` matches
-records whose foreign key is absent, including a composite key with any part
-absent.
+absent values. `None` orders before every present value, so `.gt(None)` also
+matches the same records as `.is_some()`, and `.between(None, None)` the same
+records as `.is_none()`. For an optional `belongs_to` relation, `.eq(None)`
+matches records whose foreign key is absent, including a composite key with
+any part absent.
 
 ## Combining with AND
 
