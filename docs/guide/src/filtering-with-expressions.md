@@ -173,6 +173,12 @@ let users = User::filter(User::fields().bio().is_some())
 These methods are only available on paths to `Option<T>` fields. Calling
 `.is_none()` on a non-optional field is a compile error.
 
+Comparing an `Option<T>` field with `None` follows Rust's rules rather than
+SQL's: `.eq(None)` matches the same records as `.is_none()`, and `.ne(None)`
+the same records as `.is_some()`. For an optional `belongs_to` relation,
+`.eq(None)` matches records whose foreign key is absent, including a
+composite key with any part absent.
+
 ## Combining with AND
 
 `.and()` combines two expressions so both must be true:

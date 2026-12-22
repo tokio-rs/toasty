@@ -5,6 +5,7 @@ mod include;
 mod insert;
 mod lift_in_subquery;
 mod lift_update_query;
+mod option_semantics;
 mod paginate;
 mod relation;
 pub(super) mod relation_expr;
@@ -63,8 +64,10 @@ fn map_nullable_single(subquery: stmt::Expr, present: stmt::Expr) -> stmt::Expr 
 }
 
 impl Engine {
-    pub(super) fn lower_stmt(&self, stmt: stmt::Statement) -> Result<HirStatement> {
+    pub(super) fn lower_stmt(&self, mut stmt: stmt::Statement) -> Result<HirStatement> {
         let schema = &self.schema;
+
+        option_semantics::rewrite_none_comparisons(&mut stmt);
 
         let mut state = LoweringState {
             hir: HirStatement::new(),
@@ -930,6 +933,14 @@ impl visit_mut::VisitMut for LowerStatement<'_, '_> {
                 *project.base = stmt::ExprIncoming::table(table).into();
                 project.projection = stmt::Projection::from_index(column.index);
             }
+            // A null-check on an optional `belongs_to` path checks its foreign
+            // key.
+            stmt::Expr::IsNull(e)
+                if self.cx.is_statement()
+                    && let Some(key) = self.relation_key(&e.expr) =>
+            {
+                *expr = self.lower_relation_null_check(key, e.negated);
+            }
             // A null-check on an `Option<Embed>` field reduces to a null-check on
             // the embed's head column instead of distributing the check over
             // every flattened column. The head column is `NULL` for `None`, so
@@ -1508,6 +1519,47 @@ impl<'a, 'b> LowerStatement<'a, 'b> {
         }
     }
 
+    /// The foreign key of the `belongs_to` relation that `operand` ends at:
+    /// a field reference for a single-column key, a record of them for a
+    /// composite key.
+    fn relation_key(&self, operand: &stmt::Expr) -> Option<stmt::Expr> {
+        let stmt::Expr::Reference(reference @ stmt::ExprReference::Field { nesting, .. }) = operand
+        else {
+            return self.embedded_relation_key(operand);
+        };
+        let app::FieldTy::BelongsTo(rel) = &self
+            .expr_cx
+            .resolve_expr_reference(reference)
+            .as_field_unwrap()
+            .ty
+        else {
+            return None;
+        };
+
+        Some(key_field_refs(
+            *nesting,
+            rel.foreign_key.fields.iter().map(|fk| fk.source),
+        ))
+    }
+
+    /// Lowers a null check on an optional `belongs_to` path to null checks on
+    /// each part of its foreign `key`. The relation is absent when any part
+    /// is absent, since loading it requires the whole key.
+    fn lower_relation_null_check(&mut self, key: stmt::Expr, negated: bool) -> stmt::Expr {
+        let parts = match key {
+            stmt::Expr::Record(record) => record.fields,
+            key => vec![key],
+        };
+        let mut lowered = if negated {
+            stmt::Expr::and_from_vec(parts.into_iter().map(stmt::Expr::is_not_null).collect())
+        } else {
+            stmt::Expr::or_from_vec(parts.into_iter().map(stmt::Expr::is_null).collect())
+        };
+
+        self.visit_expr_mut(&mut lowered);
+        lowered
+    }
+
     /// Substitute the projection of the relation's key field(s) for a path
     /// ending at a `belongs_to` inside an embedded type, in place. The
     /// analogue of `rewrite_eq_operand`'s `BelongsTo` arm for relations
@@ -1519,15 +1571,20 @@ impl<'a, 'b> LowerStatement<'a, 'b> {
     ///
     /// Returns whether the operand was substituted.
     fn rewrite_embedded_relation_operand(&self, operand: &mut stmt::Expr) -> bool {
-        if let Some(relation) = relation_expr::resolve(&self.expr_cx, operand)
-            && relation.is_endpoint()
-            && let Some(key_expr) = relation.key_expr()
-        {
-            *operand = key_expr;
-            true
-        } else {
-            false
-        }
+        let Some(key) = self.embedded_relation_key(operand) else {
+            return false;
+        };
+
+        *operand = key;
+        true
+    }
+
+    /// The foreign key of the `belongs_to` inside an embedded type that the
+    /// path `operand` ends at.
+    fn embedded_relation_key(&self, operand: &stmt::Expr) -> Option<stmt::Expr> {
+        relation_expr::resolve(&self.expr_cx, operand)
+            .filter(|relation| relation.is_endpoint())
+            .and_then(|relation| relation.key_expr())
     }
 
     /// App-level rewrite for the LHS of an `IN`-list expression:
@@ -1594,16 +1651,9 @@ impl<'a, 'b> LowerStatement<'a, 'b> {
         rhs: &mut stmt::Expr,
     ) -> Option<stmt::Expr> {
         match (&mut *lhs, &mut *rhs) {
-            (stmt::Expr::Value(value), other) | (other, stmt::Expr::Value(value))
-                if value.is_null() =>
-            {
-                let other = other.take();
-
-                Some(match op {
-                    stmt::BinaryOp::Eq => stmt::Expr::is_null(other),
-                    stmt::BinaryOp::Ne => stmt::Expr::is_not_null(other),
-                    _ => todo!(),
-                })
+            (stmt::Expr::Value(stmt::Value::Null), _)
+            | (_, stmt::Expr::Value(stmt::Value::Null)) => {
+                option_semantics::none_comparison(op, lhs, rhs)
             }
             // Record-vs-record decomposition for eq/ne. Embedded fields lower
             // to record expressions, so a comparison like

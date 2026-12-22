@@ -759,8 +759,12 @@ impl stmt::Visit for VerifyExpr<'_, '_> {
         // yet supported (document value equality is planned — see the design
         // doc). Reject it here with a clear error instead of letting it reach
         // the engine's type inference, which cannot merge a document column
-        // with a record value.
-        if self.is_document_field(&i.lhs) || self.is_document_field(&i.rhs) {
+        // with a record value. A comparison with `None` is a null check,
+        // which lowering rewrites it into.
+        if (self.is_document_field(&i.lhs) || self.is_document_field(&i.rhs))
+            && !i.lhs.is_value_null()
+            && !i.rhs.is_value_null()
+        {
             self.record(Error::unsupported_feature(
                 "comparing a #[document] field to a whole value is not yet supported; \
                  filter on individual fields inside the document instead",
