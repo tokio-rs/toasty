@@ -182,6 +182,17 @@ records as `.is_none()`. For an optional `belongs_to` relation, `.eq(None)`
 matches records whose foreign key is absent, including a composite key with
 any part absent.
 
+An absent value differs from every present value, so `.ne("hello")` also
+matches records whose field is `None`, and `.eq("hello")` and
+`.ne("hello")` together cover every record. Between two optional fields,
+`.eq()` also matches when both are `None`, and `.ne()` when exactly one is.
+
+Ordered comparisons place `None` before every present value too: `.lt(5)`
+and `.le(5)` match records whose field is `None`, `.gt(5)` and `.ge(5)` do
+not, and `.gt(5).not()` matches the same records as `.le(5)`.
+`.between(low, high)` matches the same records as `.ge(low)` and `.le(high)`
+together, including when a bound is an optional field that is `None`.
+
 ## Combining with AND
 
 `.and()` combines two expressions so both must be true:

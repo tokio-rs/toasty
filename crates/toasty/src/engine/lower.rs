@@ -666,7 +666,7 @@ impl visit_mut::VisitMut for LowerStatement<'_, '_> {
         // one layer per newtype in the chain. Unwrap them so the ordering
         // applies to the underlying column — otherwise the eq synthesis
         // below would hit the record-vs-record arm of
-        // `lower_expr_binary_op`, which drains the operand records and
+        // `lower_comparison`, which drains the operand records and
         // would leave an empty record behind.
         while let stmt::Expr::Record(rec) = &mut node.expr
             && rec.len() == 1
@@ -678,7 +678,7 @@ impl visit_mut::VisitMut for LowerStatement<'_, '_> {
         // cast conversions are applied, then keep the LHS result.
         let mut lhs = node.expr.clone();
         let mut rhs = node.expr.take();
-        self.lower_expr_binary_op(stmt::BinaryOp::Eq, &mut lhs, &mut rhs);
+        self.lower_comparison(stmt::BinaryOp::Eq, &mut lhs, &mut rhs);
         node.expr = lhs;
     }
 
@@ -1650,6 +1650,22 @@ impl<'a, 'b> LowerStatement<'a, 'b> {
         lhs: &mut stmt::Expr,
         rhs: &mut stmt::Expr,
     ) -> Option<stmt::Expr> {
+        self.lower_comparison(op, lhs, rhs).or_else(|| {
+            self.cx
+                .is_statement()
+                .then(|| option_semantics::comparison(&self.expr_cx, op, lhs, rhs))
+                .flatten()
+        })
+    }
+
+    /// Lowers the operands of `lhs <op> rhs` without the Option semantics for
+    /// operands that may be absent, which [`Self::lower_expr_binary_op`] adds.
+    fn lower_comparison(
+        &mut self,
+        op: stmt::BinaryOp,
+        lhs: &mut stmt::Expr,
+        rhs: &mut stmt::Expr,
+    ) -> Option<stmt::Expr> {
         match (&mut *lhs, &mut *rhs) {
             (stmt::Expr::Value(stmt::Value::Null), _)
             | (_, stmt::Expr::Value(stmt::Value::Null)) => {
@@ -1747,11 +1763,11 @@ impl<'a, 'b> LowerStatement<'a, 'b> {
             && lhs_rec.len() == rhs_rec.len()
         {
             for (l, r) in lhs_rec.fields.iter_mut().zip(rhs_rec.fields.iter_mut()) {
-                let maybe_res = self.lower_expr_binary_op(stmt::BinaryOp::Eq, l, r);
+                let maybe_res = self.lower_comparison(stmt::BinaryOp::Eq, l, r);
                 assert!(maybe_res.is_none(), "TODO");
             }
         } else {
-            let maybe_res = self.lower_expr_binary_op(stmt::BinaryOp::Eq, lhs, rhs);
+            let maybe_res = self.lower_comparison(stmt::BinaryOp::Eq, lhs, rhs);
             assert!(maybe_res.is_none(), "TODO");
         }
     }
@@ -1798,7 +1814,7 @@ impl<'a, 'b> LowerStatement<'a, 'b> {
     fn lower_mapped_in_list(&mut self, expr: &mut stmt::Expr, map: &mut stmt::ExprMap) {
         assert!(map.base.is_arg(), "TODO");
 
-        let lowered = self.lower_expr_binary_op(stmt::BinaryOp::Eq, expr, &mut map.map);
+        let lowered = self.lower_comparison(stmt::BinaryOp::Eq, expr, &mut map.map);
         assert!(lowered.is_none(), "TODO");
     }
 

@@ -17,6 +17,8 @@ pub mod crud_model_level_key;
 pub mod crud_option_eq_none;
 pub mod crud_option_filter;
 pub mod crud_option_in_list_none;
+pub mod crud_option_ne_present;
+pub mod crud_option_ordered_present;
 pub mod crud_partitioned;
 pub mod crud_query;
 pub mod crud_query_macro;
