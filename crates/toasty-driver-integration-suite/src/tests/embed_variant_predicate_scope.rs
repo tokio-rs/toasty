@@ -57,6 +57,8 @@ pub async fn optional_field_negation(t: &mut Test) -> Result<()> {
         (value().is_none().eq(false), 3),
         (value().is_none().or(value().is_some()), 2),
         (value().is_none().or(value().is_some()).not(), 2),
+        (value().in_list([None, Some("value".to_string())]), 2),
+        (value().in_list([None, Some("value".to_string())]).not(), 2),
     ] {
         assert_eq!(Item::filter(predicate).exec(&mut db).await?.len(), expected);
     }

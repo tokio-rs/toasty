@@ -21,6 +21,7 @@ use toasty_core::stmt::{self, Expr, Value, VisitMut};
 /// statement into presence checks:
 ///
 /// - `x = None` becomes `x IS NULL` and `x != None` becomes `x IS NOT NULL`
+/// - `x IN (None, a, ..)` becomes `x IS NULL OR x IN (a, ..)`
 pub(super) fn rewrite_none_comparisons(stmt: &mut stmt::Statement) {
     NoneComparisons.visit_stmt_mut(stmt);
 }
@@ -33,6 +34,7 @@ impl VisitMut for NoneComparisons {
 
         let rewritten = match expr {
             Expr::BinaryOp(e) => none_comparison(e.op, &mut e.lhs, &mut e.rhs),
+            Expr::InList(e) => in_list_none(e),
             _ => None,
         };
 
@@ -58,5 +60,45 @@ pub(super) fn none_comparison(op: stmt::BinaryOp, lhs: &mut Expr, rhs: &mut Expr
         Eq => Some(Expr::is_null(operand.take())),
         Ne => Some(Expr::not(Expr::is_null(operand.take()))),
         _ => None,
+    }
+}
+
+fn in_list_none(in_list: &mut stmt::ExprInList) -> Option<Expr> {
+    if !in_list.expr.is_stable() || !remove_none_items(&mut in_list.list) {
+        return None;
+    }
+
+    let is_null = Expr::is_null((*in_list.expr).clone());
+    if list_is_empty(&in_list.list) {
+        return Some(is_null);
+    }
+
+    Some(Expr::or_from_vec(vec![
+        is_null,
+        Expr::InList(in_list.clone()),
+    ]))
+}
+
+/// Removes the `None` items of a literal list, returning whether there were
+/// any.
+fn remove_none_items(list: &mut Expr) -> bool {
+    match list {
+        Expr::Value(Value::List(items)) => remove_matching(items, Value::is_null),
+        Expr::List(list) => remove_matching(&mut list.items, Expr::is_value_null),
+        _ => false,
+    }
+}
+
+fn remove_matching<T>(items: &mut Vec<T>, is_none: impl Fn(&T) -> bool) -> bool {
+    let len = items.len();
+    items.retain(|item| !is_none(item));
+    items.len() != len
+}
+
+fn list_is_empty(list: &Expr) -> bool {
+    match list {
+        Expr::Value(Value::List(items)) => items.is_empty(),
+        Expr::List(list) => list.items.is_empty(),
+        _ => false,
     }
 }
