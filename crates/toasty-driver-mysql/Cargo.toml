@@ -17,6 +17,7 @@ documentation = "https://docs.rs/toasty-driver-mysql"
 default = ["rustls"]
 native-tls = ["sqlx/tls-native-tls"]
 rustls = ["sqlx/tls-rustls-ring-webpki"]
+rustls-aws-lc-rs = ["sqlx/tls-rustls-aws-lc-rs"]
 rust_decimal = ["dep:rust_decimal", "toasty-core/rust_decimal", "toasty-sql/rust_decimal"]
 bigdecimal = ["dep:bigdecimal", "toasty-core/bigdecimal", "toasty-sql/bigdecimal"]
 jiff = ["dep:jiff", "toasty-core/jiff", "toasty-sql/jiff"]
