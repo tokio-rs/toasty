@@ -12,15 +12,18 @@
 //!   foreign-key column.  For `HasOne`/`HasMany` it always rewrites to a
 //!   foreign-key IN subquery against the related table.
 //!
-//! - [`try_lift_relation_path_predicate`] fires on a comparison
-//!   (`Expr::BinaryOp`), a `LIKE`/`ILIKE` (`Expr::Like`), or a variant
-//!   check (`Expr::IsVariant`) whose subject walks a relation field. For
+//! - [`try_lift_relation_path_predicate`] fires on a predicate whose subject
+//!   walks a relation field: a comparison, `IN (list)`, `IS NOT NULL`,
+//!   `LIKE`/`ILIKE`, a prefix match, `BETWEEN`, or a variant check. For
 //!   example, filtering profiles by their user's name
 //!   (`profile.user.name = 'alice'`) rewrites to:
 //!
 //!   ```text
 //!   Profile.user_id IN (SELECT User.id FROM User WHERE User.name = 'alice')
 //!   ```
+//!
+//!   `IS NULL` lifts as the negation of `IS NOT NULL`, so a value reached
+//!   through an absent relation counts as absent.
 //!
 //!   Simplification combines compatible subqueries after this pass, before
 //!   lowering extracts subqueries into separate statements.
@@ -117,15 +120,25 @@ impl<'a> LiftInSubquery<'a> {
 
     /// Push an `IS NOT NULL` guard for each nullable field of the host-side
     /// key expression `lhs`.
+    ///
+    /// A key projected out of an embedded field (a `belongs_to` inside an
+    /// embedded type) is always guarded: it can be null through the key field
+    /// or through an optional embed around it, and the guard is merely
+    /// redundant when it cannot.
     fn push_key_guards(&self, lhs: &stmt::Expr, guards: &mut Vec<stmt::Expr>) {
         for field in key_fields(lhs) {
-            if let stmt::Expr::Reference(expr_reference @ stmt::ExprReference::Field { .. }) = field
-                && self
-                    .cx
-                    .resolve_expr_reference(expr_reference)
-                    .as_field_unwrap()
-                    .nullable
-            {
+            let nullable = match field {
+                stmt::Expr::Reference(expr_reference @ stmt::ExprReference::Field { .. }) => {
+                    self.cx
+                        .resolve_expr_reference(expr_reference)
+                        .as_field_unwrap()
+                        .nullable
+                }
+                stmt::Expr::Project(_) => true,
+                _ => false,
+            };
+
+            if nullable {
                 guards.push(stmt::Expr::is_not_null(field.clone()));
             }
         }
@@ -146,22 +159,34 @@ impl VisitMut for LiftInSubquery<'_> {
         // Apply lifts pre-children: the rewrites pattern-match on app-
         // level `Reference::Field` to a relation, and the children walk
         // would not introduce relation references that were not there.
-        let lifted = match expr {
+        let mut negate = false;
+        let lifted = match &*expr {
             // Normalization expands `NOT IN` to `Not(InSubquery(..))`, so the
             // lift below fires on the inner membership and keeps the
             // negation outside.
             stmt::Expr::InSubquery(e) if !e.negated => {
                 lift_in_subquery(&self.cx, &e.expr, &e.query)
             }
-            stmt::Expr::BinaryOp(_) | stmt::Expr::Like(_) | stmt::Expr::IsVariant(_) => {
-                try_lift_relation_path_predicate(&self.cx, expr)
+            // `x IS NULL` through a relation also holds when the related row
+            // is absent, so it lifts as the negation of `x IS NOT NULL`. The
+            // negation goes outside the null-key guard below, so a row with an
+            // absent foreign key matches exactly one of the two.
+            stmt::Expr::IsNull(e) if !e.negated => {
+                negate = true;
+                try_lift_relation_path_predicate(&self.cx, &stmt::Expr::not(expr.clone()))
             }
-            _ => None,
+            // Any other predicate whose subject walks a relation; `None`
+            // for every other expression.
+            _ => try_lift_relation_path_predicate(&self.cx, expr),
         };
 
         if let Some(mut lifted) = lifted {
             self.exclude_nulls(&mut lifted);
-            *expr = lifted;
+            *expr = if negate {
+                stmt::Expr::not(lifted)
+            } else {
+                lifted
+            };
         }
 
         // Walk children (which may themselves be expressions needing
@@ -576,10 +601,27 @@ fn try_fuse_paired_relations(
 /// Profile.user_id IN (SELECT User.id FROM User WHERE User.name = 'alice')
 /// ```
 ///
-/// The same applies to `LIKE`/`ILIKE` (`profile.user.name LIKE 'al%'`) and
-/// to a variant check on an enum reached through the relation
-/// (`link.item.state IS Selected`, the guard the typed layer fixes next to
-/// `link.item.state.selected.value == x`).
+/// The same applies to every other predicate on a value reached through the
+/// relation: `IN (list)`, `IS NOT NULL`, `LIKE`/`ILIKE`, a prefix match,
+/// `BETWEEN`, and a variant check (`link.item.state IS Selected`, the guard
+/// the typed layer fixes next to `link.item.state.selected.value == x`).
+/// Left in place, the subject would lower to `NULL` and the predicate would
+/// match no row (or, for `IS NULL`, every row). A negated form (`NOT IN`,
+/// an explicit `.not()`) reaches this pass as `NOT` around the plain
+/// predicate, so the negation stays outside the subquery and also matches a
+/// row whose relation is absent.
+///
+/// A value reached through an absent relation is itself absent. `x IS NOT
+/// NULL` reaches this pass as `NOT (x IS NULL)` and is lifted whole, so it
+/// does not match a row whose relation is absent:
+///
+/// ```text
+/// Player.team_id IN (SELECT Team.id FROM Team WHERE NOT (Team.motto IS NULL))
+/// ```
+///
+/// A plain `x IS NULL` is not lifted here: `LiftInSubquery::visit_expr_mut`
+/// lifts it as the negation of `x IS NOT NULL`, outside the null-key guard,
+/// so it does match such a row and the two always partition the rows.
 ///
 /// Returns `None` when `expr` is not one of those predicates or its subject
 /// does not walk a relation.
@@ -596,32 +638,73 @@ pub(super) fn try_lift_relation_path_predicate(
 /// filter [`lift_relation_predicate`] wraps.
 ///
 /// A comparison's subject may be either operand: `'alice' = profile.user.name`
-/// resolves with the operator commuted.
+/// resolves with the operator commuted. `NOT (x IS NULL)` resolves as one
+/// predicate on `x`. Every other predicate tests the operand
+/// [`predicate_subject`] names; its remaining operands (a list, a pattern,
+/// bounds) are copied into the subquery filter unchanged.
 fn resolve_relation_predicate<'a>(
     cx: &ExprContext<'a>,
     expr: &stmt::Expr,
 ) -> Option<(RelationPath<'a>, stmt::Expr)> {
+    if let Expr::BinaryOp(e) = expr {
+        let comparison = |op: stmt::BinaryOp, subject: &Expr, other: &Expr| {
+            resolve_relation_path_predicate(cx, subject, |target_lhs| {
+                Expr::binary_op(target_lhs, op, other.clone())
+            })
+        };
+        return comparison(e.op, &e.lhs, &e.rhs)
+            .or_else(|| comparison(e.op.commute()?, &e.rhs, &e.lhs));
+    }
+
+    // `x IS NOT NULL` asserts a present value, so it can only hold when the
+    // related row exists. Normalization expands it to `NOT (x IS NULL)`;
+    // lift the pair as one predicate on the related row. (Lifting the inner
+    // `x IS NULL` would also negate the null-key guard and admit host rows
+    // whose foreign key is absent.)
+    if let Expr::Not(not) = expr
+        && let Expr::IsNull(is_null) = &*not.expr
+        && !is_null.negated
+    {
+        return resolve_relation_path_predicate(cx, &is_null.expr, |target_subject| {
+            Expr::not(Expr::is_null(target_subject))
+        });
+    }
+
+    resolve_relation_path_predicate(cx, predicate_subject(expr)?, |target_subject| {
+        let mut filter = expr.clone();
+        *predicate_subject_mut(&mut filter).expect("same predicate kind") = target_subject;
+        filter
+    })
+}
+
+/// The operand a single-subject predicate tests: the `x` of `x IN (..)`,
+/// `x IS NOT NULL`, `x LIKE p`, `x BETWEEN a AND b`, a prefix match, or a variant
+/// check. `None` for any other expression.
+///
+/// Membership in a subquery is not listed: [`lift_in_subquery`] re-roots its
+/// subject.
+fn predicate_subject(expr: &Expr) -> Option<&Expr> {
     match expr {
-        Expr::BinaryOp(e) => {
-            let comparison = |op: stmt::BinaryOp, subject: &Expr, other: &Expr| {
-                resolve_relation_path_predicate(cx, subject, |target_lhs| {
-                    Expr::binary_op(target_lhs, op, other.clone())
-                })
-            };
-            comparison(e.op, &e.lhs, &e.rhs).or_else(|| comparison(e.op.commute()?, &e.rhs, &e.lhs))
-        }
-        Expr::Like(e) => resolve_relation_path_predicate(cx, &e.expr, |target_lhs| {
-            stmt::ExprLike {
-                expr: Box::new(target_lhs),
-                pattern: e.pattern.clone(),
-                escape: e.escape,
-                case_insensitive: e.case_insensitive,
-            }
-            .into()
-        }),
-        Expr::IsVariant(e) => resolve_relation_path_predicate(cx, &e.expr, |target_lhs| {
-            Expr::is_variant(target_lhs, e.variant)
-        }),
+        Expr::Between(e) => Some(&e.expr),
+        Expr::InList(e) => Some(&e.expr),
+        // A plain `IS NULL` is lifted by the visitor, as a negation.
+        Expr::IsNull(e) if e.negated => Some(&e.expr),
+        Expr::IsVariant(e) => Some(&e.expr),
+        Expr::Like(e) => Some(&e.expr),
+        Expr::StartsWith(e) => Some(&e.expr),
+        _ => None,
+    }
+}
+
+/// Mutable counterpart of [`predicate_subject`].
+fn predicate_subject_mut(expr: &mut Expr) -> Option<&mut Expr> {
+    match expr {
+        Expr::Between(e) => Some(&mut e.expr),
+        Expr::InList(e) => Some(&mut e.expr),
+        Expr::IsNull(e) if e.negated => Some(&mut e.expr),
+        Expr::IsVariant(e) => Some(&mut e.expr),
+        Expr::Like(e) => Some(&mut e.expr),
+        Expr::StartsWith(e) => Some(&mut e.expr),
         _ => None,
     }
 }
