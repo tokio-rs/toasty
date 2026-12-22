@@ -29,16 +29,7 @@ pub(crate) fn build_client_config(
     sslcert: Option<&str>,
     sslkey: Option<&str>,
 ) -> Result<ClientConfig, toasty_core::Error> {
-    let provider = match CryptoProvider::get_default() {
-        Some(p) => p.clone(),
-        None => {
-            let provider = rustls::crypto::ring::default_provider();
-            let _ = provider.install_default();
-            CryptoProvider::get_default()
-                .expect("just installed")
-                .clone()
-        }
-    };
+    let provider = default_crypto_provider()?;
 
     let client_auth = load_client_auth(sslcert, sslkey)?;
 
@@ -103,6 +94,36 @@ pub(crate) fn build_client_config(
         .with_custom_certificate_verifier(verifier);
 
     apply_client_auth(builder, client_auth)
+}
+
+fn default_crypto_provider() -> Result<Arc<CryptoProvider>, toasty_core::Error> {
+    if let Some(provider) = CryptoProvider::get_default() {
+        return Ok(provider.clone());
+    }
+
+    #[cfg(feature = "rustls-aws-lc-rs")]
+    let provider = rustls::crypto::aws_lc_rs::default_provider();
+
+    #[cfg(all(not(feature = "rustls-aws-lc-rs"), feature = "rustls-ring"))]
+    let provider = rustls::crypto::ring::default_provider();
+
+    #[cfg(any(feature = "rustls-aws-lc-rs", feature = "rustls-ring"))]
+    {
+        let _ = provider.install_default();
+        Ok(CryptoProvider::get_default()
+            .expect("just installed")
+            .clone())
+    }
+
+    #[cfg(not(any(feature = "rustls-aws-lc-rs", feature = "rustls-ring")))]
+    {
+        Err(toasty_core::Error::driver_operation_failed(
+            std::io::Error::other(
+                "no rustls CryptoProvider installed: enable the `rustls-ring` or `rustls-aws-lc-rs` \
+                 feature, or call `rustls::crypto::CryptoProvider::install_default()` before connecting",
+            ),
+        ))
+    }
 }
 
 /// Verifies the server certificate chain against trusted roots but does NOT
