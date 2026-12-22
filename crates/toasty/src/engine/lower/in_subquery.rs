@@ -31,28 +31,155 @@
 //!
 //! The derived table also satisfies MySQL, which rejects `LIMIT` directly
 //! inside an `IN` subquery, so a value membership (`relation_key` unset) is
-//! wrapped too, without the filter, and keeps its result unchanged.
+//! wrapped too.
+//!
+//! A value membership follows the Option semantics in
+//! `docs/dev/design/option-semantics.md`: an absent candidate matches an
+//! absent subject. When the single returned column may be null, the absent
+//! candidates are dropped from the `IN` as well and, for a subject that may
+//! be absent, checked separately on the same (possibly limited) result:
+//!
+//! ```text
+//! items.bio IN (SELECT tbl.column1 FROM (..) AS tbl WHERE tbl.column1 IS NOT NULL)
+//!     OR (items.bio IS NULL
+//!         AND EXISTS (SELECT tbl.column1 FROM (..) AS tbl WHERE tbl.column1 IS NULL))
+//! ```
+//!
+//! A value membership of a tuple, such as an embedded struct, whose
+//! candidates may hold a null component compares component-wise in an
+//! `EXISTS` instead, so absent components match each other; see
+//! `tuple_membership`.
+//!
+//! A negated membership whose subject may be absent guards the `IN` with
+//! `x IS NOT NULL` inside the negation, so an absent subject that matches no
+//! candidate gives `true` instead of SQL's unknown.
 
 use toasty_core::stmt::{self, VisitMut, visit_mut};
 
+use super::option_semantics;
+
 /// Finish the lowered subquery of a SQL `IN`: drop absent keys from a
-/// relation-key membership's result, and move a limited query into a
-/// derived table. `query` must return a record.
+/// relation-key membership's result, match absent candidates of a value
+/// membership against an absent subject, keep a negated membership `false`
+/// rather than unknown for an absent subject, and move a limited query into
+/// a derived table. The query must return a record.
+///
+/// Returns the expression replacing `membership`, if it changes shape.
 pub(super) fn finish_in_subquery(
     cx: &stmt::ExprContext<'_>,
-    query: &mut stmt::Query,
-    relation_key: bool,
-) {
-    let select = query.body.as_select_mut_unwrap();
-    let nullable = if relation_key {
-        nullable_keys(cx, select)
-    } else {
-        vec![]
-    };
+    membership: &mut stmt::ExprInSubquery,
+) -> Option<stmt::Expr> {
+    let nullable = nullable_keys(cx, membership.query.body.as_select_unwrap());
 
+    if !membership.relation_key
+        && nullable.len() > 1
+        && nullable.contains(&true)
+        && let stmt::Expr::Record(subject) = &*membership.expr
+    {
+        let components = subject
+            .fields
+            .iter()
+            .map(|component| {
+                (
+                    component.clone(),
+                    option_semantics::absent(cx, component).is_some(),
+                )
+            })
+            .collect();
+        let exists = tuple_membership(&mut membership.query, components, &nullable);
+        return Some(if membership.negated {
+            stmt::Expr::not(exists)
+        } else {
+            exists
+        });
+    }
+
+    let absent_subject = option_semantics::absent(cx, &membership.expr);
+    let value_with_absent_candidates = !membership.relation_key && nullable == [true];
+
+    let absent_candidates = (value_with_absent_candidates && absent_subject.is_some()).then(|| {
+        let mut query = (*membership.query).clone();
+        filter_result(&mut query, |columns| {
+            Some(stmt::Expr::is_null(columns[0].clone()))
+        });
+        stmt::Expr::exists(query)
+    });
+
+    if membership.relation_key || value_with_absent_candidates {
+        filter_result(&mut membership.query, |columns| {
+            present_keys(columns, &nullable)
+        });
+    } else {
+        filter_result(&mut membership.query, |_| None);
+    }
+
+    if absent_candidates.is_none() && !(membership.negated && absent_subject.is_some()) {
+        return None;
+    }
+
+    let negated = std::mem::take(&mut membership.negated);
+    Some(option_semantics::membership(
+        stmt::Expr::InSubquery(membership.clone()),
+        absent_subject,
+        absent_candidates,
+        negated,
+    ))
+}
+
+/// Value membership of a tuple whose candidates may hold a null
+/// component. A row-value `IN` is unknown when a compared component is null,
+/// so the candidates are searched with a component-wise comparison that
+/// matches absent with absent:
+///
+/// ```text
+/// EXISTS (SELECT c1, c2 FROM .. WHERE c1 = x AND (c2 = y OR (c2 IS NULL AND y IS NULL)))
+/// ```
+///
+/// `components` pairs each subject component with whether it may be
+/// absent; the subject references move one level out, into the subquery.
+fn tuple_membership(
+    query: &mut stmt::Query,
+    components: Vec<(stmt::Expr, bool)>,
+    nullable: &[bool],
+) -> stmt::Expr {
+    let mut query = std::mem::replace(query, stmt::Query::unit());
+    filter_result(&mut query, |columns| {
+        let comparisons = columns
+            .iter()
+            .zip(components)
+            .zip(nullable)
+            .map(
+                |((candidate, (mut component, component_may_be_absent)), nullable)| {
+                    ShiftOuterReferences { depth: 0 }.visit_expr_mut(&mut component);
+                    if *nullable && component_may_be_absent {
+                        option_semantics::equal_or_both_absent(candidate.clone(), component)
+                    } else {
+                        stmt::Expr::eq(candidate.clone(), component)
+                    }
+                },
+            )
+            .collect();
+        Some(stmt::Expr::and_from_vec(comparisons))
+    });
+
+    stmt::Expr::exists(query)
+}
+
+/// Filter `query`'s result by `filter`, built from the columns of that
+/// result. A limited query moves into a derived table first, so the filter
+/// applies after its `LIMIT`/`OFFSET`.
+fn filter_result(
+    query: &mut stmt::Query,
+    filter: impl FnOnce(&[stmt::Expr]) -> Option<stmt::Expr>,
+) {
     if query.limit.is_none() {
-        let returning = select.returning.as_project_unwrap().as_record_unwrap();
-        if let Some(filter) = present_keys(&returning.fields, &nullable) {
+        let select = query.body.as_select_mut_unwrap();
+        let columns = &select
+            .returning
+            .as_project_unwrap()
+            .as_record_unwrap()
+            .fields;
+        if let Some(filter) = filter(columns) {
             select.add_filter(filter);
         }
         return;
@@ -65,7 +192,7 @@ pub(super) fn finish_in_subquery(
         .as_project_unwrap()
         .as_record_unwrap()
         .fields;
-    if let Some(filter) = present_keys(columns, &nullable) {
+    if let Some(filter) = filter(columns) {
         outer.filter = filter.into();
     }
 

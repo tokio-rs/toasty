@@ -193,6 +193,13 @@ not, and `.gt(5).not()` matches the same records as `.le(5)`.
 `.between(low, high)` matches the same records as `.ge(low)` and `.le(high)`
 together, including when a bound is an optional field that is `None`.
 
+Memberships follow the same rules. A `None` returned by the subquery of
+`.in_query()` matches absent values, and `.not()` on an `.in_list()` or
+`.in_query()` matches exactly the records the membership does not, so an
+absent value is outside a list or subquery result that holds no `None`,
+including an empty one. `.in_query()` on an embedded struct compares all of
+its fields, and an absent optional field matches an absent one.
+
 ## Combining with AND
 
 `.and()` combines two expressions so both must be true:

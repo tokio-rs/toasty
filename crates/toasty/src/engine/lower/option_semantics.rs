@@ -10,14 +10,17 @@
 //! - comparisons: [`rewrite_none_comparisons`] and [`none_comparison`] for a
 //!   literal `None` operand, [`comparison`] and [`holds_when_absent`] for
 //!   operands that may be absent
+//! - memberships: [`membership`], [`candidate_list_membership`] and
+//!   [`equal_or_both_absent`]
+//! - negated predicates: [`negation_holds_when_absent`]
 //!
 //! All rules apply during lowering. Presence checks need what lowering
 //! produces: the column an operand reads, whose nullability says whether it
-//! may be absent. A comparison with a literal `None` is the one exception
-//! to waiting for the walk: the first simplification folds `x = NULL` to
-//! `NULL`, so such comparisons are rewritten on the application statement
-//! as lowering starts. Statements the engine builds while lowering keep
-//! SQL's null propagation.
+//! may be absent, and the lowered subquery of an `in_query`. A comparison
+//! with a literal `None` is the one exception to waiting for the walk: the
+//! first simplification folds `x = NULL` to `NULL`, so such comparisons are
+//! rewritten on the application statement as lowering starts. Statements
+//! the engine builds while lowering keep SQL's null propagation.
 
 use toasty_core::stmt::{self, Expr, Value, VisitMut};
 
@@ -220,5 +223,113 @@ pub(super) fn holds_when_absent(
         Gt => only_absent(rhs, lhs),
         Ge => absent(cx, rhs),
         Add | Sub => None,
+    }
+}
+
+/// A membership test with the presence rules, given `present_membership`,
+/// the database's test against the present candidates, and `absent_match`,
+/// whether an absent candidate exists. For a subject that may be absent:
+///
+/// ```text
+/// (x IS NOT NULL AND <present membership>) OR (x IS NULL AND <absent match>)
+/// ```
+///
+/// The `IS NOT NULL` guard only matters under negation, where it turns the
+/// unknown answer for an absent subject into `false`, so it is added only
+/// there.
+pub(super) fn membership(
+    present_membership: Expr,
+    absent_subject: Option<Expr>,
+    absent_match: Option<Expr>,
+    negated: bool,
+) -> Expr {
+    let matches = match absent_subject {
+        None => present_membership,
+        Some(absent) => {
+            let present_membership = if negated {
+                Expr::and(Expr::not(absent.clone()), present_membership)
+            } else {
+                present_membership
+            };
+            match absent_match {
+                Some(absent_match) => Expr::or(present_membership, Expr::and(absent, absent_match)),
+                None => present_membership,
+            }
+        }
+    };
+
+    if negated { Expr::not(matches) } else { matches }
+}
+
+/// Membership of `subject` in `candidates`, the list a key-value subquery
+/// returns. An absent candidate never matches in `IN`, so for a value
+/// membership whose subject may be absent, absent candidates are checked
+/// separately:
+///
+/// ```text
+/// x IN candidates OR (x IS NULL AND ANY(MAP(candidates, $0 IS NULL)))
+/// ```
+pub(super) fn candidate_list_membership(
+    cx: &stmt::ExprContext<'_>,
+    subject: Expr,
+    candidates: Expr,
+    relation_key: bool,
+    negated: bool,
+) -> Expr {
+    let absent_subject = absent(cx, &subject);
+    let absent_candidate = (!relation_key && absent_subject.is_some())
+        .then(|| Expr::any(Expr::map(candidates.clone(), Expr::is_null(Expr::arg(0)))));
+
+    membership(
+        Expr::in_list(subject, candidates),
+        absent_subject,
+        absent_candidate,
+        negated,
+    )
+}
+
+/// `lhs = rhs` where an absent value equals an absent value, for operands
+/// that may both be absent.
+pub(super) fn equal_or_both_absent(lhs: Expr, rhs: Expr) -> Expr {
+    Expr::or(
+        Expr::eq(lhs.clone(), rhs.clone()),
+        Expr::and(Expr::is_null(lhs), Expr::is_null(rhs)),
+    )
+}
+
+/// The extra condition under which `NOT predicate` holds because the
+/// predicate's lowered subject is absent. A membership in a literal list of
+/// present candidates is `false` for an absent subject, so its negation is
+/// `true`; SQL leaves it unknown.
+/// `None` for other predicates and for a subject that is always present.
+pub(super) fn negation_holds_when_absent(
+    cx: &stmt::ExprContext<'_>,
+    predicate: &Expr,
+) -> Option<Expr> {
+    let subject = match predicate {
+        Expr::InList(e) if list_is_present(&e.list) => &e.expr,
+        _ => return None,
+    };
+    absent(cx, subject)
+}
+
+/// Whether a lowered candidate list is literal and holds no absent value,
+/// in any part of a record.
+fn list_is_present(list: &Expr) -> bool {
+    match list {
+        Expr::Value(Value::List(items)) => items.iter().all(value_is_present),
+        Expr::List(list) => list
+            .items
+            .iter()
+            .all(|item| matches!(item, Expr::Value(value) if value_is_present(value))),
+        _ => false,
+    }
+}
+
+fn value_is_present(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Record(record) => record.iter().all(value_is_present),
+        _ => true,
     }
 }

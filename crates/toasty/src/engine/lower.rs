@@ -739,28 +739,11 @@ impl visit_mut::VisitMut for LowerStatement<'_, '_> {
             stmt::Expr::Or(e) if expr_or::is_variant_tautology_or(self.expr_cx.schema(), e) => {
                 *expr = true.into();
             }
-            stmt::Expr::InList(e) => {
-                self.visit_expr_in_list_mut(e);
-
-                if let Some(lowered) = self.lower_expr_in_list(&mut e.expr, &mut e.list) {
-                    *expr = lowered;
-                }
-
-                // PostgreSQL-style: `x IN (a, b, c)` → `x = ANY($1)` with the
-                // list bound as a single array param.
-                if let stmt::Expr::InList(e) = expr
-                    && self.supports_any_rewrite()
-                    && in_list_is_value_list(e)
-                {
-                    let stmt::Expr::InList(e) = expr.take() else {
-                        unreachable!()
-                    };
-                    *expr = stmt::Expr::any_op(*e.expr, stmt::BinaryOp::Eq, *e.list);
-                }
+            stmt::Expr::InList(_) => {
+                self.lower_in_list(expr);
             }
             stmt::Expr::Not(e) if matches!(*e.expr, stmt::Expr::InList(_)) => {
-                // Recurse into inner first so the InList itself is lowered.
-                self.visit_expr_not_mut(e);
+                let holds_when_absent = self.lower_negated_predicate(&mut e.expr);
 
                 // If the inner is still an InList (not yet rewritten because
                 // the gate is off or the list shape doesn't qualify), leave
@@ -779,6 +762,21 @@ impl visit_mut::VisitMut for LowerStatement<'_, '_> {
                     };
                     *expr = stmt::Expr::all_op(*any.lhs, stmt::BinaryOp::Ne, *any.rhs);
                 }
+
+                if let Some(holds_when_absent) = holds_when_absent {
+                    *expr = stmt::Expr::or(holds_when_absent, expr.take());
+                }
+            }
+            // Lowered as a negated membership, so the presence checks can
+            // account for the negation.
+            stmt::Expr::Not(e) if matches!(&*e.expr, stmt::Expr::InSubquery(membership) if !membership.negated) =>
+            {
+                let stmt::Expr::InSubquery(mut membership) = e.expr.take() else {
+                    unreachable!()
+                };
+                membership.negated = true;
+                *expr = membership.into();
+                self.visit_expr_mut(expr);
             }
             stmt::Expr::InSubquery(e) => {
                 if self.capability().sql() {
@@ -795,7 +793,9 @@ impl visit_mut::VisitMut for LowerStatement<'_, '_> {
                         *returning = stmt::Expr::record([returning.take()]);
                     }
 
-                    in_subquery::finish_in_subquery(&self.expr_cx, &mut e.query, e.relation_key);
+                    if let Some(finished) = in_subquery::finish_in_subquery(&self.expr_cx, e) {
+                        *expr = finished;
+                    }
                 } else {
                     self.visit_expr_mut(&mut e.expr);
 
@@ -842,16 +842,13 @@ impl visit_mut::VisitMut for LowerStatement<'_, '_> {
 
                     let arg = self.new_sub_statement(source_id, target_id, Box::new(stmt));
 
-                    let membership: stmt::Expr = stmt::ExprInList {
-                        expr: e.expr,
-                        list: Box::new(arg),
-                    }
-                    .into();
-                    *expr = if e.negated {
-                        stmt::Expr::not(membership)
-                    } else {
-                        membership
-                    };
+                    *expr = option_semantics::candidate_list_membership(
+                        &self.expr_cx,
+                        *e.expr,
+                        arg,
+                        e.relation_key,
+                        e.negated,
+                    );
                 }
             }
             stmt::Expr::IsVariant(e) => {
@@ -1770,6 +1767,63 @@ impl<'a, 'b> LowerStatement<'a, 'b> {
             let maybe_res = self.lower_comparison(stmt::BinaryOp::Eq, lhs, rhs);
             assert!(maybe_res.is_none(), "TODO");
         }
+    }
+
+    /// Lowers the `IN` list `expr` in place.
+    fn lower_in_list(&mut self, expr: &mut stmt::Expr) {
+        let stmt::Expr::InList(e) = expr else {
+            unreachable!()
+        };
+        self.visit_expr_in_list_mut(e);
+        self.reshape_in_list(expr);
+    }
+
+    /// Rewrites the `IN` list `expr`, whose operands are lowered, into the
+    /// shape the target database takes.
+    fn reshape_in_list(&mut self, expr: &mut stmt::Expr) {
+        let stmt::Expr::InList(e) = expr else {
+            unreachable!()
+        };
+
+        if let Some(lowered) = self.lower_expr_in_list(&mut e.expr, &mut e.list) {
+            *expr = lowered;
+        }
+
+        // PostgreSQL-style: `x IN (a, b, c)` → `x = ANY($1)` with the
+        // list bound as a single array param.
+        if let stmt::Expr::InList(e) = expr
+            && self.supports_any_rewrite()
+            && in_list_is_value_list(e)
+        {
+            let stmt::Expr::InList(e) = expr.take() else {
+                unreachable!()
+            };
+            *expr = stmt::Expr::any_op(*e.expr, stmt::BinaryOp::Eq, *e.list);
+        }
+    }
+
+    /// Lowers a predicate under `NOT` in place, returning the condition under
+    /// which the negation holds because the predicate's subject is absent.
+    /// The condition is taken once the operands are lowered and before an
+    /// `IN` list changes shape.
+    fn lower_negated_predicate(&mut self, predicate: &mut stmt::Expr) -> Option<stmt::Expr> {
+        if let stmt::Expr::InList(e) = predicate {
+            self.visit_expr_in_list_mut(e);
+        } else {
+            self.visit_expr_mut(predicate);
+        }
+
+        let holds_when_absent = self
+            .cx
+            .is_statement()
+            .then(|| option_semantics::negation_holds_when_absent(&self.expr_cx, predicate))
+            .flatten();
+
+        if matches!(predicate, stmt::Expr::InList(_)) {
+            self.reshape_in_list(predicate);
+        }
+
+        holds_when_absent
     }
 
     fn lower_expr_in_list(
