@@ -216,6 +216,10 @@ common table expression. The query planner avoids generating those.
 Most update patterns do not need them; the engine routes complex
 multi-statement updates differently on this backend.
 
+**Identifiers are limited to 64 characters.** MySQL rejects DDL that
+uses a longer table, column, or index name (error 1059). Generated index
+names are the exception: Toasty shortens them and appends a hash suffix.
+
 ## Migrations
 
 The migration generator emits DDL that MySQL can apply inside a

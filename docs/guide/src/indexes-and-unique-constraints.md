@@ -408,8 +408,20 @@ struct GameScore {
 This becomes `CREATE INDEX scores_by_game ON game_scores (...)` on SQL
 drivers and is used as the GSI name on DynamoDB. The name must be
 non-empty and may only appear once per attribute. Use a custom name
-when a migration tool or external query references it by name, or to
-keep generated names within a database's identifier-length limit.
+when a migration tool or external query references it by name.
+
+Generated index names longer than the database's identifier limit (63
+bytes on PostgreSQL, 64 characters on MySQL) are shortened and given a
+hash suffix. A custom `#[index(name = "...")]` name is used as written:
+MySQL rejects one past the limit, and PostgreSQL truncates it. Toasty
+rejects two index or table names that become equal once truncated on
+PostgreSQL with an `invalid_schema` error when the schema is built.
+
+PostgreSQL and SQLite keep tables and indices in one namespace, so an
+index name, custom or generated, must differ from every table name.
+Toasty rejects a clash with an `invalid_schema` error. MySQL scopes index
+names to their table, and DynamoDB scopes GSI names to their table, so
+neither has this restriction.
 
 ### SQL vs DynamoDB behavior
 

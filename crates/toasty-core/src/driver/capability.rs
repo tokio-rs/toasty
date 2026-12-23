@@ -149,6 +149,29 @@ pub struct Capability {
     /// - SQLite / DynamoDB: `None` — no enforced limit
     pub max_identifier_length: Option<usize>,
 
+    /// Whether the database truncates an identifier longer than
+    /// [`max_identifier_length`](Self::max_identifier_length) bytes instead
+    /// of rejecting it.
+    ///
+    /// When `true`, the schema builder rejects two names in one namespace that
+    /// become equal once truncated. Other over-long names pass through and the
+    /// database truncates them.
+    ///
+    /// - PostgreSQL: `true`
+    /// - MySQL / SQLite / DynamoDB: `false`
+    pub truncates_long_identifiers: bool,
+
+    /// Whether tables and indices share one namespace, so an index cannot take
+    /// a table's name.
+    ///
+    /// When `true`, the schema builder rejects a table and an index of one
+    /// name.
+    ///
+    /// - PostgreSQL / SQLite: `true` — both live in one per-schema namespace
+    /// - MySQL: `false` — index names are scoped to their table
+    /// - DynamoDB: `false` — GSI names are scoped to their table
+    pub tables_and_indices_share_namespace: bool,
+
     /// Whether the database supports `VARCHAR(n)` column types natively.
     ///
     /// Must be consistent with [`StorageTypes::varchar`]: when `true`,
@@ -737,6 +760,8 @@ impl Capability {
         bigdecimal_implemented: false,
         bool_key_type: true,
         max_identifier_length: None,
+        truncates_long_identifiers: false,
+        tables_and_indices_share_namespace: true,
 
         native_varchar: true,
         native_json: false,
@@ -836,6 +861,8 @@ impl Capability {
         max_auto_increment_integer_width: None,
         bigdecimal_implemented: false,
         max_identifier_length: Some(63),
+        truncates_long_identifiers: true,
+        tables_and_indices_share_namespace: true,
 
         // PostgreSQL has the `^@` prefix-match operator.
         native_starts_with: true,
@@ -919,6 +946,8 @@ impl Capability {
         max_auto_increment_integer_width: None,
         bigdecimal_implemented: true,
         max_identifier_length: Some(64),
+        truncates_long_identifiers: false,
+        tables_and_indices_share_namespace: false,
 
         // MySQL has inline ENUM('a', 'b') column types
         native_enum: true,
@@ -1022,6 +1051,8 @@ impl Capability {
         max_auto_increment_integer_width: None,
         bigdecimal_implemented: false,
         max_identifier_length: None,
+        truncates_long_identifiers: false,
+        tables_and_indices_share_namespace: false,
         // DynamoDB key attributes (primary key and GSI keys) only support
         // S, N, or B — BOOL is not a valid key attribute type.
         bool_key_type: false,
