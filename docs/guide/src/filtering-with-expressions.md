@@ -141,6 +141,10 @@ let users = User::filter(
 # }
 ```
 
+A list can also hold other fields of the same type, such as
+`n().in_list([low(), high()])`. Toasty then compares the field with each item
+using `=`, joined by `OR`.
+
 ## Null checks
 
 For `Option<T>` fields, use `.is_none()` and `.is_some()` to filter by whether

@@ -13,6 +13,7 @@
 //! params each typed `elem`.
 
 use crate::prelude::*;
+use toasty::stmt::IntoExpr;
 
 use toasty_core::{
     driver::{Capability, Operation, operation::QuerySql},
@@ -47,6 +48,68 @@ pub async fn in_list_string(t: &mut Test) -> Result<()> {
     if t.capability().sql() {
         let elem = column_storage_ty(&db, "items", "name");
         assert_in_list_bind(&pop_select(t), t.capability(), &elem, Some(2));
+    }
+
+    Ok(())
+}
+
+/// A list may hold other fields, alone or next to constants. Each item is
+/// compared like `eq`, including for a type stored in another form.
+#[driver_test(requires(scan))]
+pub async fn in_list_with_fields(test: &mut Test) -> Result<()> {
+    #[derive(Debug, toasty::Model)]
+    struct Item {
+        #[key]
+        id: i64,
+
+        n: i64,
+        low: i64,
+        high: i64,
+
+        owner: uuid::Uuid,
+        editor: uuid::Uuid,
+        reviewer: uuid::Uuid,
+    }
+
+    let mut db = test.setup_db(models!(Item)).await;
+    let user = uuid::Uuid::from_u128;
+    toasty::create!(Item::[
+        { id: 1, n: 1, low: 1, high: 9, owner: user(1), editor: user(1), reviewer: user(9) },
+        { id: 2, n: 9, low: 1, high: 9, owner: user(9), editor: user(1), reviewer: user(9) },
+        { id: 3, n: 5, low: 1, high: 9, owner: user(5), editor: user(1), reviewer: user(9) },
+        { id: 4, n: 7, low: 1, high: 9, owner: user(7), editor: user(1), reviewer: user(9) },
+    ])
+    .exec(&mut db)
+    .await?;
+
+    let item = Item::fields();
+    for (filter, inside, outside) in [
+        (
+            item.n().in_list([item.low(), item.high()]),
+            vec![1, 2],
+            vec![3, 4],
+        ),
+        (
+            item.n().in_list([
+                IntoExpr::<i64>::into_expr(item.low()),
+                5_i64.into_expr(),
+                7_i64.into_expr(),
+            ]),
+            vec![1, 3, 4],
+            vec![2],
+        ),
+        (
+            item.owner().in_list([item.editor(), item.reviewer()]),
+            vec![1, 2],
+            vec![3, 4],
+        ),
+    ] {
+        for (filter, expected) in [(filter.clone(), inside), (filter.not(), outside)] {
+            let items = Item::filter(filter).exec(&mut db).await?;
+            let mut ids: Vec<_> = items.iter().map(|item| item.id).collect();
+            ids.sort();
+            assert_eq!(ids, expected);
+        }
     }
 
     Ok(())
