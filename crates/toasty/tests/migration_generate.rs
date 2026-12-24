@@ -123,3 +123,81 @@ fn snapshot_round_trips_list_of_unconstrained_numeric() {
         db::Type::List(Box::new(db::Type::Numeric(None)))
     );
 }
+
+mod before {
+    #[derive(Debug, toasty::Embed)]
+    pub enum Status {
+        Active,
+        Suspended,
+    }
+
+    #[derive(Debug, toasty::Model)]
+    pub struct User {
+        #[key]
+        pub id: u64,
+        #[unique]
+        pub email: String,
+        pub status: Status,
+    }
+}
+
+mod after {
+    #[derive(Debug, toasty::Embed)]
+    pub enum Status {
+        Active,
+        Suspended,
+        Deleted,
+    }
+
+    #[derive(Debug, toasty::Model)]
+    pub struct User {
+        #[key]
+        pub id: u64,
+        #[unique]
+        pub email: String,
+        pub status: Status,
+    }
+}
+
+#[tokio::test]
+async fn sqlite_table_rebuild_keeps_unique_index() {
+    let mut db = toasty::Db::builder()
+        .models(toasty::models!(before::User))
+        .build(toasty_driver_sqlite::Sqlite::in_memory())
+        .await
+        .unwrap();
+    let next = toasty::Db::builder()
+        .models(toasty::models!(after::User))
+        .build(toasty_driver_sqlite::Sqlite::in_memory())
+        .await
+        .unwrap();
+    db.push_schema().await.unwrap();
+
+    // Adding a variant changes the column's CHECK, which rebuilds the table.
+    let generated = migration::generate(
+        db.capability(),
+        &db.schema().db,
+        &next.schema().db,
+        &diff::RenameHints::new(),
+    )
+    .unwrap();
+    for statement in generated.migration.statements() {
+        toasty::sql::statement(statement)
+            .exec(&mut db)
+            .await
+            .unwrap();
+    }
+
+    const INSERT: &str = "INSERT INTO users (id, email, status) VALUES (?1, 'a@b.c', 'deleted')";
+    toasty::sql::statement(INSERT)
+        .bind(1_i64)
+        .exec(&mut db)
+        .await
+        .unwrap();
+    let err = toasty::sql::statement(INSERT)
+        .bind(2_i64)
+        .exec(&mut db)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("UNIQUE"), "{err}");
+}
