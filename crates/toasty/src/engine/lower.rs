@@ -1634,6 +1634,39 @@ impl<'a, 'b> LowerStatement<'a, 'b> {
                     .collect();
                 Some(self.combine_record_op(op, std::mem::take(&mut rec.fields), val_exprs))
             }
+            // Tuple ordering keeps the SQL row-value comparison
+            // (`(a, b) > (x, y)`). Lower each field pair so decode casts
+            // such as `cast(col, Timestamp)` are stripped the same way as
+            // in a scalar comparison. Without this, `Expr::Cast` nested in
+            // the record reaches the SQL serializer.
+            (stmt::Expr::Record(lhs_rec), stmt::Expr::Record(rhs_rec))
+                if lhs_rec.len() == rhs_rec.len() =>
+            {
+                self.lower_record_fields(op, &mut lhs_rec.fields, &mut rhs_rec.fields);
+                None
+            }
+            (stmt::Expr::Record(rec), stmt::Expr::Value(stmt::Value::Record(val_rec)))
+                if rec.len() == val_rec.len() =>
+            {
+                let mut rhs_fields: Vec<_> = std::mem::take(&mut val_rec.fields)
+                    .into_iter()
+                    .map(stmt::Expr::Value)
+                    .collect();
+                self.lower_record_fields(op, &mut rec.fields, &mut rhs_fields);
+                *rhs = stmt::Expr::record_from_vec(rhs_fields);
+                None
+            }
+            (stmt::Expr::Value(stmt::Value::Record(val_rec)), stmt::Expr::Record(rec))
+                if rec.len() == val_rec.len() =>
+            {
+                let mut lhs_fields: Vec<_> = std::mem::take(&mut val_rec.fields)
+                    .into_iter()
+                    .map(stmt::Expr::Value)
+                    .collect();
+                self.lower_record_fields(op, &mut lhs_fields, &mut rec.fields);
+                *lhs = stmt::Expr::record_from_vec(lhs_fields);
+                None
+            }
             (stmt::Expr::Cast(expr_cast), other) | (other, stmt::Expr::Cast(expr_cast)) => {
                 // Expand decodes of embedded values into guarded comparisons so
                 // each cast operand can use the database's stored type.
@@ -1684,6 +1717,48 @@ impl<'a, 'b> LowerStatement<'a, 'b> {
         } else {
             stmt::Expr::or_from_vec(comparisons)
         }
+    }
+
+    /// Lowers each field pair of a tuple comparison in place. Used by
+    /// ordering comparisons, which keep the surrounding record operands.
+    fn lower_record_fields(
+        &mut self,
+        op: stmt::BinaryOp,
+        lhs_fields: &mut [stmt::Expr],
+        rhs_fields: &mut [stmt::Expr],
+    ) {
+        for (l, r) in lhs_fields.iter_mut().zip(rhs_fields.iter_mut()) {
+            // `NULL <op> x` is rewritten to `IS NULL` only for eq/ne. Leave
+            // NULL ordering pairs in the row-value comparison, but still
+            // strip decode casts so `Expr::Cast` does not reach SQL.
+            if l.is_value_null() || r.is_value_null() {
+                self.lower_null_record_field(l, r);
+                continue;
+            }
+
+            // Clone first: some arms mutate operands and then return a
+            // replacement comparison (`Cast` vs enum decode). Ordering
+            // must keep the record fields, so restore the pair if lowering
+            // cannot finish in place.
+            let saved_l = l.clone();
+            let saved_r = r.clone();
+            if self.lower_expr_binary_op(op, l, r).is_some() {
+                *l = saved_l;
+                *r = saved_r;
+            }
+        }
+    }
+
+    /// Strips decode casts on a tuple-ordering field pair that compares
+    /// against `NULL`. The `NULL` operand is left unchanged.
+    fn lower_null_record_field(&mut self, lhs: &mut stmt::Expr, rhs: &mut stmt::Expr) {
+        let ty = match (&*lhs, &*rhs) {
+            (stmt::Expr::Cast(cast), _) | (_, stmt::Expr::Cast(cast)) => cast.ty.clone(),
+            _ => return,
+        };
+        let target_ty = self.capability().native_type_for(&ty);
+        self.cast_expr(lhs, &target_ty);
+        self.cast_expr(rhs, &target_ty);
     }
 
     /// Lower the LHS and RHS of an `IN (subquery)` in place. When both sides
