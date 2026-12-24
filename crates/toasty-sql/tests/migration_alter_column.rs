@@ -1,7 +1,10 @@
 use toasty_core::{
     driver::Capability,
     schema::{
-        db::{Column, ColumnId, IndexId, PrimaryKey, Schema, Table, TableId, Type},
+        db::{
+            Column, ColumnId, Index, IndexColumn, IndexId, IndexOp, IndexScope, PrimaryKey, Schema,
+            Table, TableId, Type,
+        },
         diff,
     },
     stmt as core_stmt,
@@ -808,6 +811,129 @@ fn alter_column_rename_and_change_type_sqlite() {
             "DROP TABLE \"users\";",
             "ALTER TABLE \"_toasty_new_users\" RENAME TO \"users\";",
             "PRAGMA foreign_keys = ON;",
+        ]
+    );
+}
+
+fn make_index(index: usize, name: &str, column: usize, unique: bool) -> Index {
+    let table = TableId(0);
+    Index {
+        id: IndexId { table, index },
+        name: name.to_string(),
+        on: table,
+        columns: vec![IndexColumn {
+            column: ColumnId {
+                table,
+                index: column,
+            },
+            op: IndexOp::Eq,
+            scope: IndexScope::Local,
+        }],
+        unique,
+        primary_key: false,
+    }
+}
+
+/// Migrates a table on SQLite with `status` going from nullable to not null,
+/// which requires table recreation. Returns the statements about indexes and
+/// the renames, in order.
+fn rebuild_with_indices_sqlite(
+    to_name: &str,
+    from_indices: Vec<Index>,
+    to_indices: Vec<Index>,
+) -> Vec<String> {
+    let make_schema = |name: &str, nullable: bool, indices: Vec<Index>| {
+        let mut status = make_column(0, 2, "status", Type::Text);
+        status.nullable = nullable;
+
+        let mut pk = make_index(0, "index_users_by_id", 0, true);
+        pk.primary_key = true;
+
+        let mut table = make_table(
+            0,
+            name,
+            vec![
+                make_column(0, 0, "id", Type::Integer(8)),
+                make_column(0, 1, "email", Type::Text),
+                status,
+            ],
+        );
+        table.indices = vec![pk];
+        table.indices.extend(indices);
+        Schema {
+            tables: vec![table],
+        }
+    };
+
+    let from = make_schema("users", true, from_indices);
+    let to = make_schema(to_name, false, to_indices);
+
+    let mut hints = diff::RenameHints::new();
+    if to_name != "users" {
+        hints.add_table_hint(TableId(0), TableId(0));
+    }
+
+    let diff = diff::Schema::from(&from, &to, &hints);
+    let stmts = MigrationStatement::from_diff(&diff, &Capability::SQLITE);
+    let sql = serialize_migration(&stmts, "sqlite");
+    assert!(sql.iter().any(|s| s.starts_with("DROP TABLE")), "{sql:#?}");
+
+    sql.into_iter()
+        .filter(|s| s.contains("INDEX") || s.contains("RENAME TO"))
+        .collect()
+}
+
+#[test]
+fn table_recreation_keeps_unchanged_indices_sqlite() {
+    let indices = vec![
+        make_index(1, "index_users_by_email", 1, true),
+        make_index(2, "index_users_by_status", 2, false),
+    ];
+
+    assert_eq!(
+        rebuild_with_indices_sqlite("users", indices.clone(), indices),
+        vec![
+            "ALTER TABLE \"_toasty_new_users\" RENAME TO \"users\";",
+            "CREATE UNIQUE INDEX \"index_users_by_email\" ON \"users\" (\"email\");",
+            "CREATE INDEX \"index_users_by_status\" ON \"users\" (\"status\");",
+        ]
+    );
+}
+
+#[test]
+fn table_recreation_with_index_changes_sqlite() {
+    // email: unique -> plain, status: dropped, id: created
+    let from = vec![
+        make_index(1, "index_users_by_email", 1, true),
+        make_index(2, "index_users_by_status", 2, false),
+    ];
+    let to = vec![
+        make_index(1, "index_users_by_email", 1, false),
+        make_index(2, "index_users_by_id_plain", 0, false),
+    ];
+
+    assert_eq!(
+        rebuild_with_indices_sqlite("users", from, to),
+        vec![
+            "DROP INDEX \"index_users_by_email\";",
+            "DROP INDEX \"index_users_by_status\";",
+            "ALTER TABLE \"_toasty_new_users\" RENAME TO \"users\";",
+            "CREATE INDEX \"index_users_by_email\" ON \"users\" (\"email\");",
+            "CREATE INDEX \"index_users_by_id_plain\" ON \"users\" (\"id\");",
+        ]
+    );
+}
+
+#[test]
+fn table_recreation_with_table_rename_keeps_unchanged_indices_sqlite() {
+    let indices = vec![make_index(1, "by_email", 1, true)];
+
+    assert_eq!(
+        rebuild_with_indices_sqlite("accounts", indices.clone(), indices),
+        vec![
+            "ALTER TABLE \"users\" RENAME TO \"accounts\";",
+            "ALTER TABLE \"_toasty_new_accounts\" RENAME TO \"accounts\";",
+            "CREATE UNIQUE INDEX \"by_email\" ON \"accounts\" (\"email\");",
         ]
     );
 }
