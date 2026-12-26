@@ -32,6 +32,7 @@ Guide-level design documents for specific features. Use
 - [DynamoDB Driver Error-Handling Convention](./design/ddb-error-handling.md)
 - [Enums and Embedded Structs](./design/enums-and-embedded-structs.md)
 - [Filtering Included Relations](./design/include-filters.md)
+- [Foreign Key Constraints](./design/foreign-key-constraints.md)
 - [Lower-then-Simplify Pipeline](./design/lower-then-simplify.md)
 - [Option Values and Database Nulls](./design/option-semantics.md)
 - [`query!` Macro](./design/query-macro.md)

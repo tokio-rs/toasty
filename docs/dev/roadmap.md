@@ -27,7 +27,7 @@ the entry lands here.
 - Migrations for enum representation changes ([#724])
 - Serde-serialized fields (JSON/JSONB for arbitrary Rust types) ([design](design/serialize-fields.md), [#672])
 - Document and collection fields — `Vec`, `HashSet`, `HashMap`, with backend-chosen storage and a `#[document]` override ([design](design/document-fields.md))
-- Foreign key constraints ([#366])
+- Foreign key constraints ([design](design/foreign-key-constraints.md), [roadmap](roadmap/foreign-key-constraints.md), [#366])
 - Server-side check constraints ([#644])
 - Database-side column defaults ([#642])
 - Composite unique constraints ([#639])
