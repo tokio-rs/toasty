@@ -34,6 +34,22 @@ fn non_map_returns_none() {
 }
 
 #[test]
+fn const_list_becomes_or() {
+    let schema = test_schema();
+    let simplify = Simplify::new(&schema, &toasty_core::driver::Capability::SQLITE);
+
+    // `any([false, true]) → or(false, true)`
+    let expr = any_of(value_list(vec![Value::from(false), Value::from(true)]));
+    let result = simplify.simplify_expr_any(&expr);
+
+    assert!(matches!(
+        result,
+        Some(Expr::Or(ExprOr { operands }))
+            if operands == [Expr::from(false), Expr::from(true)]
+    ));
+}
+
+#[test]
 fn non_const_base_returns_none() {
     let schema = test_schema();
     let simplify = Simplify::new(&schema, &toasty_core::driver::Capability::SQLITE);

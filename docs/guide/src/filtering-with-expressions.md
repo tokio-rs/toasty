@@ -173,6 +173,35 @@ let users = User::filter(User::fields().bio().is_some())
 These methods are only available on paths to `Option<T>` fields. Calling
 `.is_none()` on a non-optional field is a compile error.
 
+Comparing an `Option<T>` field with `None` follows Rust's rules rather than
+SQL's: `.eq(None)` matches the same records as `.is_none()`, `.ne(None)` the
+same records as `.is_some()`, and a `None` candidate in `.in_list()` matches
+absent values. `None` orders before every present value, so `.gt(None)` also
+matches the same records as `.is_some()`, and `.between(None, None)` the same
+records as `.is_none()`. For an optional `belongs_to` relation, `.eq(None)`
+matches records whose foreign key is absent, including a composite key with
+any part absent.
+
+An absent value differs from every present value, so `.ne("hello")` also
+matches records whose field is `None`, and `.eq("hello")` and
+`.ne("hello")` together cover every record. Between two optional fields,
+`.eq()` also matches when both are `None`, and `.ne()` when exactly one is.
+
+Ordered comparisons place `None` before every present value too: `.lt(5)`
+and `.le(5)` match records whose field is `None`, `.gt(5)` and `.ge(5)` do
+not, and `.gt(5).not()` matches the same records as `.le(5)`.
+`.between(low, high)` matches the same records as `.ge(low)` and `.le(high)`
+together, including when a bound is an optional field that is `None`.
+`.starts_with()`, `.like()` and `.between()` with present bounds never match
+`None`, so their `.not()` does.
+
+Memberships follow the same rules. A `None` returned by the subquery of
+`.in_query()` matches absent values, and `.not()` on an `.in_list()` or
+`.in_query()` matches exactly the records the membership does not, so an
+absent value is outside a list or subquery result that holds no `None`,
+including an empty one. `.in_query()` on an embedded struct compares all of
+its fields, and an absent optional field matches an absent one.
+
 ## Combining with AND
 
 `.and()` combines two expressions so both must be true:

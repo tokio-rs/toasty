@@ -5,6 +5,7 @@ mod include;
 mod insert;
 mod lift_in_subquery;
 mod lift_update_query;
+mod option_semantics;
 mod paginate;
 mod relation;
 pub(super) mod relation_expr;
@@ -63,8 +64,10 @@ fn map_nullable_single(subquery: stmt::Expr, present: stmt::Expr) -> stmt::Expr 
 }
 
 impl Engine {
-    pub(super) fn lower_stmt(&self, stmt: stmt::Statement) -> Result<HirStatement> {
+    pub(super) fn lower_stmt(&self, mut stmt: stmt::Statement) -> Result<HirStatement> {
         let schema = &self.schema;
+
+        option_semantics::rewrite_none_comparisons(&mut stmt);
 
         let mut state = LoweringState {
             hir: HirStatement::new(),
@@ -663,7 +666,7 @@ impl visit_mut::VisitMut for LowerStatement<'_, '_> {
         // one layer per newtype in the chain. Unwrap them so the ordering
         // applies to the underlying column — otherwise the eq synthesis
         // below would hit the record-vs-record arm of
-        // `lower_expr_binary_op`, which drains the operand records and
+        // `lower_comparison`, which drains the operand records and
         // would leave an empty record behind.
         while let stmt::Expr::Record(rec) = &mut node.expr
             && rec.len() == 1
@@ -675,7 +678,7 @@ impl visit_mut::VisitMut for LowerStatement<'_, '_> {
         // cast conversions are applied, then keep the LHS result.
         let mut lhs = node.expr.clone();
         let mut rhs = node.expr.take();
-        self.lower_expr_binary_op(stmt::BinaryOp::Eq, &mut lhs, &mut rhs);
+        self.lower_comparison(stmt::BinaryOp::Eq, &mut lhs, &mut rhs);
         node.expr = lhs;
     }
 
@@ -736,28 +739,19 @@ impl visit_mut::VisitMut for LowerStatement<'_, '_> {
             stmt::Expr::Or(e) if expr_or::is_variant_tautology_or(self.expr_cx.schema(), e) => {
                 *expr = true.into();
             }
-            stmt::Expr::InList(e) => {
-                self.visit_expr_in_list_mut(e);
-
-                if let Some(lowered) = self.lower_expr_in_list(&mut e.expr, &mut e.list) {
-                    *expr = lowered;
-                }
-
-                // PostgreSQL-style: `x IN (a, b, c)` → `x = ANY($1)` with the
-                // list bound as a single array param.
-                if let stmt::Expr::InList(e) = expr
-                    && self.supports_any_rewrite()
-                    && in_list_is_value_list(e)
-                {
-                    let stmt::Expr::InList(e) = expr.take() else {
-                        unreachable!()
-                    };
-                    *expr = stmt::Expr::any_op(*e.expr, stmt::BinaryOp::Eq, *e.list);
-                }
+            stmt::Expr::InList(_) => {
+                self.lower_in_list(expr);
             }
-            stmt::Expr::Not(e) if matches!(*e.expr, stmt::Expr::InList(_)) => {
-                // Recurse into inner first so the InList itself is lowered.
-                self.visit_expr_not_mut(e);
+            stmt::Expr::Not(e)
+                if matches!(
+                    *e.expr,
+                    stmt::Expr::InList(_)
+                        | stmt::Expr::Between(_)
+                        | stmt::Expr::Like(_)
+                        | stmt::Expr::StartsWith(_)
+                ) =>
+            {
+                let holds_when_absent = self.lower_negated_predicate(&mut e.expr);
 
                 // If the inner is still an InList (not yet rewritten because
                 // the gate is off or the list shape doesn't qualify), leave
@@ -776,6 +770,21 @@ impl visit_mut::VisitMut for LowerStatement<'_, '_> {
                     };
                     *expr = stmt::Expr::all_op(*any.lhs, stmt::BinaryOp::Ne, *any.rhs);
                 }
+
+                if let Some(holds_when_absent) = holds_when_absent {
+                    *expr = stmt::Expr::or(holds_when_absent, expr.take());
+                }
+            }
+            // Lowered as a negated membership, so the presence checks can
+            // account for the negation.
+            stmt::Expr::Not(e) if matches!(&*e.expr, stmt::Expr::InSubquery(membership) if !membership.negated) =>
+            {
+                let stmt::Expr::InSubquery(mut membership) = e.expr.take() else {
+                    unreachable!()
+                };
+                membership.negated = true;
+                *expr = membership.into();
+                self.visit_expr_mut(expr);
             }
             stmt::Expr::InSubquery(e) => {
                 if self.capability().sql() {
@@ -792,7 +801,9 @@ impl visit_mut::VisitMut for LowerStatement<'_, '_> {
                         *returning = stmt::Expr::record([returning.take()]);
                     }
 
-                    in_subquery::finish_in_subquery(&self.expr_cx, &mut e.query, e.relation_key);
+                    if let Some(finished) = in_subquery::finish_in_subquery(&self.expr_cx, e) {
+                        *expr = finished;
+                    }
                 } else {
                     self.visit_expr_mut(&mut e.expr);
 
@@ -839,16 +850,13 @@ impl visit_mut::VisitMut for LowerStatement<'_, '_> {
 
                     let arg = self.new_sub_statement(source_id, target_id, Box::new(stmt));
 
-                    let membership: stmt::Expr = stmt::ExprInList {
-                        expr: e.expr,
-                        list: Box::new(arg),
-                    }
-                    .into();
-                    *expr = if e.negated {
-                        stmt::Expr::not(membership)
-                    } else {
-                        membership
-                    };
+                    *expr = option_semantics::candidate_list_membership(
+                        &self.expr_cx,
+                        *e.expr,
+                        arg,
+                        e.relation_key,
+                        e.negated,
+                    );
                 }
             }
             stmt::Expr::IsVariant(e) => {
@@ -929,6 +937,14 @@ impl visit_mut::VisitMut for LowerStatement<'_, '_> {
                 debug_assert_eq!(table, column.table);
                 *project.base = stmt::ExprIncoming::table(table).into();
                 project.projection = stmt::Projection::from_index(column.index);
+            }
+            // A null-check on an optional `belongs_to` path checks its foreign
+            // key.
+            stmt::Expr::IsNull(e)
+                if self.cx.is_statement()
+                    && let Some(key) = self.relation_key(&e.expr) =>
+            {
+                *expr = self.lower_relation_null_check(key, e.negated);
             }
             // A null-check on an `Option<Embed>` field reduces to a null-check on
             // the embed's head column instead of distributing the check over
@@ -1508,6 +1524,47 @@ impl<'a, 'b> LowerStatement<'a, 'b> {
         }
     }
 
+    /// The foreign key of the `belongs_to` relation that `operand` ends at:
+    /// a field reference for a single-column key, a record of them for a
+    /// composite key.
+    fn relation_key(&self, operand: &stmt::Expr) -> Option<stmt::Expr> {
+        let stmt::Expr::Reference(reference @ stmt::ExprReference::Field { nesting, .. }) = operand
+        else {
+            return self.embedded_relation_key(operand);
+        };
+        let app::FieldTy::BelongsTo(rel) = &self
+            .expr_cx
+            .resolve_expr_reference(reference)
+            .as_field_unwrap()
+            .ty
+        else {
+            return None;
+        };
+
+        Some(key_field_refs(
+            *nesting,
+            rel.foreign_key.fields.iter().map(|fk| fk.source),
+        ))
+    }
+
+    /// Lowers a null check on an optional `belongs_to` path to null checks on
+    /// each part of its foreign `key`. The relation is absent when any part
+    /// is absent, since loading it requires the whole key.
+    fn lower_relation_null_check(&mut self, key: stmt::Expr, negated: bool) -> stmt::Expr {
+        let parts = match key {
+            stmt::Expr::Record(record) => record.fields,
+            key => vec![key],
+        };
+        let mut lowered = if negated {
+            stmt::Expr::and_from_vec(parts.into_iter().map(stmt::Expr::is_not_null).collect())
+        } else {
+            stmt::Expr::or_from_vec(parts.into_iter().map(stmt::Expr::is_null).collect())
+        };
+
+        self.visit_expr_mut(&mut lowered);
+        lowered
+    }
+
     /// Substitute the projection of the relation's key field(s) for a path
     /// ending at a `belongs_to` inside an embedded type, in place. The
     /// analogue of `rewrite_eq_operand`'s `BelongsTo` arm for relations
@@ -1519,15 +1576,20 @@ impl<'a, 'b> LowerStatement<'a, 'b> {
     ///
     /// Returns whether the operand was substituted.
     fn rewrite_embedded_relation_operand(&self, operand: &mut stmt::Expr) -> bool {
-        if let Some(relation) = relation_expr::resolve(&self.expr_cx, operand)
-            && relation.is_endpoint()
-            && let Some(key_expr) = relation.key_expr()
-        {
-            *operand = key_expr;
-            true
-        } else {
-            false
-        }
+        let Some(key) = self.embedded_relation_key(operand) else {
+            return false;
+        };
+
+        *operand = key;
+        true
+    }
+
+    /// The foreign key of the `belongs_to` inside an embedded type that the
+    /// path `operand` ends at.
+    fn embedded_relation_key(&self, operand: &stmt::Expr) -> Option<stmt::Expr> {
+        relation_expr::resolve(&self.expr_cx, operand)
+            .filter(|relation| relation.is_endpoint())
+            .and_then(|relation| relation.key_expr())
     }
 
     /// App-level rewrite for the LHS of an `IN`-list expression:
@@ -1593,17 +1655,26 @@ impl<'a, 'b> LowerStatement<'a, 'b> {
         lhs: &mut stmt::Expr,
         rhs: &mut stmt::Expr,
     ) -> Option<stmt::Expr> {
-        match (&mut *lhs, &mut *rhs) {
-            (stmt::Expr::Value(value), other) | (other, stmt::Expr::Value(value))
-                if value.is_null() =>
-            {
-                let other = other.take();
+        self.lower_comparison(op, lhs, rhs).or_else(|| {
+            self.cx
+                .is_statement()
+                .then(|| option_semantics::comparison(&self.expr_cx, op, lhs, rhs))
+                .flatten()
+        })
+    }
 
-                Some(match op {
-                    stmt::BinaryOp::Eq => stmt::Expr::is_null(other),
-                    stmt::BinaryOp::Ne => stmt::Expr::is_not_null(other),
-                    _ => todo!(),
-                })
+    /// Lowers the operands of `lhs <op> rhs` without the Option semantics for
+    /// operands that may be absent, which [`Self::lower_expr_binary_op`] adds.
+    fn lower_comparison(
+        &mut self,
+        op: stmt::BinaryOp,
+        lhs: &mut stmt::Expr,
+        rhs: &mut stmt::Expr,
+    ) -> Option<stmt::Expr> {
+        match (&mut *lhs, &mut *rhs) {
+            (stmt::Expr::Value(stmt::Value::Null), _)
+            | (_, stmt::Expr::Value(stmt::Value::Null)) => {
+                option_semantics::none_comparison(op, lhs, rhs)
             }
             // Record-vs-record decomposition for eq/ne. Embedded fields lower
             // to record expressions, so a comparison like
@@ -1697,13 +1768,70 @@ impl<'a, 'b> LowerStatement<'a, 'b> {
             && lhs_rec.len() == rhs_rec.len()
         {
             for (l, r) in lhs_rec.fields.iter_mut().zip(rhs_rec.fields.iter_mut()) {
-                let maybe_res = self.lower_expr_binary_op(stmt::BinaryOp::Eq, l, r);
+                let maybe_res = self.lower_comparison(stmt::BinaryOp::Eq, l, r);
                 assert!(maybe_res.is_none(), "TODO");
             }
         } else {
-            let maybe_res = self.lower_expr_binary_op(stmt::BinaryOp::Eq, lhs, rhs);
+            let maybe_res = self.lower_comparison(stmt::BinaryOp::Eq, lhs, rhs);
             assert!(maybe_res.is_none(), "TODO");
         }
+    }
+
+    /// Lowers the `IN` list `expr` in place.
+    fn lower_in_list(&mut self, expr: &mut stmt::Expr) {
+        let stmt::Expr::InList(e) = expr else {
+            unreachable!()
+        };
+        self.visit_expr_in_list_mut(e);
+        self.reshape_in_list(expr);
+    }
+
+    /// Rewrites the `IN` list `expr`, whose operands are lowered, into the
+    /// shape the target database takes.
+    fn reshape_in_list(&mut self, expr: &mut stmt::Expr) {
+        let stmt::Expr::InList(e) = expr else {
+            unreachable!()
+        };
+
+        if let Some(lowered) = self.lower_expr_in_list(&mut e.expr, &mut e.list) {
+            *expr = lowered;
+        }
+
+        // PostgreSQL-style: `x IN (a, b, c)` → `x = ANY($1)` with the
+        // list bound as a single array param.
+        if let stmt::Expr::InList(e) = expr
+            && self.supports_any_rewrite()
+            && in_list_is_value_list(e)
+        {
+            let stmt::Expr::InList(e) = expr.take() else {
+                unreachable!()
+            };
+            *expr = stmt::Expr::any_op(*e.expr, stmt::BinaryOp::Eq, *e.list);
+        }
+    }
+
+    /// Lowers a predicate under `NOT` in place, returning the condition under
+    /// which the negation holds because the predicate's subject is absent.
+    /// The condition is taken once the operands are lowered and before an
+    /// `IN` list changes shape.
+    fn lower_negated_predicate(&mut self, predicate: &mut stmt::Expr) -> Option<stmt::Expr> {
+        if let stmt::Expr::InList(e) = predicate {
+            self.visit_expr_in_list_mut(e);
+        } else {
+            self.visit_expr_mut(predicate);
+        }
+
+        let holds_when_absent = self
+            .cx
+            .is_statement()
+            .then(|| option_semantics::negation_holds_when_absent(&self.expr_cx, predicate))
+            .flatten();
+
+        if matches!(predicate, stmt::Expr::InList(_)) {
+            self.reshape_in_list(predicate);
+        }
+
+        holds_when_absent
     }
 
     fn lower_expr_in_list(
@@ -1748,7 +1876,7 @@ impl<'a, 'b> LowerStatement<'a, 'b> {
     fn lower_mapped_in_list(&mut self, expr: &mut stmt::Expr, map: &mut stmt::ExprMap) {
         assert!(map.base.is_arg(), "TODO");
 
-        let lowered = self.lower_expr_binary_op(stmt::BinaryOp::Eq, expr, &mut map.map);
+        let lowered = self.lower_comparison(stmt::BinaryOp::Eq, expr, &mut map.map);
         assert!(lowered.is_none(), "TODO");
     }
 

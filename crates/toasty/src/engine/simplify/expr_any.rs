@@ -3,9 +3,14 @@ use toasty_core::stmt::{self, Expr};
 
 impl Simplify<'_> {
     pub(super) fn simplify_expr_any(&self, expr_any: &stmt::ExprAny) -> Option<Expr> {
-        // Only simplify when the inner expression is a Map with a constant base
-        let stmt::Expr::Map(expr_map) = &*expr_any.expr else {
-            return None;
+        let expr_map = match &*expr_any.expr {
+            stmt::Expr::Value(stmt::Value::List(items)) => {
+                return Some(Expr::or_from_vec(
+                    items.iter().cloned().map(Expr::Value).collect(),
+                ));
+            }
+            stmt::Expr::Map(expr_map) => expr_map,
+            _ => return None,
         };
 
         if !expr_map.base.is_const() {

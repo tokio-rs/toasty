@@ -192,12 +192,9 @@ pub async fn in_list_id(t: &mut Test) -> Result<()> {
 
 #[driver_test(scenario(crate::scenarios::in_list_item))]
 pub async fn in_list_with_null(t: &mut Test) -> Result<()> {
-    // Exercises the PG driver's `Vec<Option<T>>` bind path: a `None` in the
-    // list maps to a SQL NULL inside the bound array.
-    //
-    // SQL semantics: `bio IN ('rusty', NULL)` is true when `bio = 'rusty'`
-    // and unknown (treated as false in WHERE) when `bio` is NULL or differs
-    // — the NULL in the list never matches anything.
+    // A `None` candidate matches an absent value, as `eq(None)` does: the
+    // engine checks it with `IS NULL` and binds only the present
+    // candidates.
 
     let mut db = setup(t).await;
 
@@ -211,18 +208,20 @@ pub async fn in_list_with_null(t: &mut Test) -> Result<()> {
 
     t.log().clear();
 
-    let needles: Vec<Option<String>> = vec![Some("rusty".to_string()), None];
+    let needles: Vec<Option<String>> =
+        vec![Some("rusty".to_string()), Some("other".to_string()), None];
     let items = Item::filter(Item::fields().bio().in_list(needles))
         .exec(&mut db)
         .await?;
 
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0].name, "a");
+    let mut names: Vec<_> = items.iter().map(|item| item.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(names, ["a", "b"]);
 
     if t.capability().sql() {
-        // The per-item path's scalar count is implementation-defined here
-        // (the engine may drop the null operand at extract time), so pass
-        // `None` to skip the count check; element-type assertions still run.
+        // The scalar count depends on whether the driver binds the list as
+        // one array or per item, so pass `None` to skip the count check;
+        // element-type assertions still run.
         let elem = column_storage_ty(&db, "items", "bio");
         assert_in_list_bind(&pop_select(t), t.capability(), &elem, None);
     }

@@ -474,10 +474,13 @@ fn ddb_expression(
                 }
                 other => ddb_expression(cx, attrs, primary, other),
             };
+            // An explicit `NULL` attribute decodes as absent, so it counts
+            // as absent here too.
+            let null_type = attrs.ddb_value(AttributeValue::S("NULL".to_owned()));
             if expr_is_null.negated {
-                format!("attribute_exists({inner})")
+                format!("(attribute_exists({inner}) AND NOT attribute_type({inner}, {null_type}))")
             } else {
-                format!("attribute_not_exists({inner})")
+                format!("(attribute_not_exists({inner}) OR attribute_type({inner}, {null_type}))")
             }
         }
         stmt::Expr::Not(expr_not) => {
