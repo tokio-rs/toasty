@@ -79,9 +79,11 @@ impl<'a> Table<'a> {
             }
         }
 
-        for table_id in create_ids {
-            changes.push(Self::Create(cx.next().table(table_id)));
-        }
+        changes.extend(
+            next.iter()
+                .filter(|table| create_ids.contains(&table.id))
+                .map(Self::Create),
+        );
 
         changes
     }

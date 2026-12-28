@@ -1,6 +1,7 @@
 use crate::schema::db;
 
-use hashbrown::{HashMap, HashSet};
+use hashbrown::HashSet;
+use indexmap::IndexMap;
 
 /// A single change to a named enum type between two schema versions.
 ///
@@ -82,8 +83,10 @@ struct NamedEnum<'a> {
     columns: HashSet<(&'a str, &'a str, bool)>,
 }
 
-fn collect_named_enums(schema: &db::Schema) -> HashMap<&str, NamedEnum<'_>> {
-    let mut result = HashMap::new();
+/// Collects the named enum types `schema` uses, in the order their first
+/// column declares them.
+fn collect_named_enums(schema: &db::Schema) -> IndexMap<&str, NamedEnum<'_>> {
+    let mut result = IndexMap::new();
     for table in &schema.tables {
         for column in &table.columns {
             if let Some(type_enum) = column.storage_ty.named_enum()

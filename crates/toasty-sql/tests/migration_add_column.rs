@@ -189,9 +189,8 @@ fn add_multiple_columns() {
     let sql = serialize_migration(&stmts, "sqlite");
 
     assert_eq!(sql.len(), 2);
-    assert!(sql.iter().any(|s| s.contains("\"name\"")));
-    assert!(sql.iter().any(|s| s.contains("\"email\"")));
-    assert!(sql.iter().all(|s| s.contains("ADD COLUMN")));
+    assert!(sql[0].contains("ADD COLUMN \"name\""), "got: {}", sql[0]);
+    assert!(sql[1].contains("ADD COLUMN \"email\""), "got: {}", sql[1]);
 }
 
 #[test]

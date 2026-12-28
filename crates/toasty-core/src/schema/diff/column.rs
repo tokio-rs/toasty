@@ -72,9 +72,11 @@ impl<'a> Column<'a> {
             }
         }
 
-        for column_id in add_ids {
-            changes.push(Self::Add(cx.next().column(column_id)));
-        }
+        changes.extend(
+            next.iter()
+                .filter(|column| add_ids.contains(&column.id))
+                .map(Self::Add),
+        );
 
         changes
     }

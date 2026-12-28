@@ -462,18 +462,50 @@ fn shared_enum_type_created_once() {
         sql[0],
         "CREATE TYPE \"priority\" AS ENUM ('low', 'medium', 'high');"
     );
-    // Both tables must be created (order may vary)
-    let tables: Vec<&str> = sql[1..].iter().map(|s| s.as_str()).collect();
     assert!(
-        tables
-            .iter()
-            .any(|s| s.starts_with("CREATE TABLE \"tasks\""))
+        sql[1].starts_with("CREATE TABLE \"tasks\""),
+        "got: {}",
+        sql[1]
     );
     assert!(
-        tables
-            .iter()
-            .any(|s| s.starts_with("CREATE TABLE \"bugs\""))
+        sql[2].starts_with("CREATE TABLE \"bugs\""),
+        "got: {}",
+        sql[2]
     );
+}
+
+#[test]
+fn created_enum_types_keep_declaration_order_postgresql() {
+    let columns = (0..16)
+        .map(|i| {
+            make_column(
+                0,
+                i + 1,
+                &format!("status{i}"),
+                Type::Enum(make_enum_type(&format!("Status{i}"), &["a", "b"])),
+            )
+        })
+        .collect::<Vec<_>>();
+    let to = Schema {
+        tables: vec![make_table(
+            0,
+            "tasks",
+            std::iter::once(make_column(0, 0, "id", Type::Integer(8)))
+                .chain(columns)
+                .collect(),
+        )],
+    };
+
+    let from = Schema::default();
+    let hints = diff::RenameHints::new();
+    let diff = diff::Schema::from(&from, &to, &hints);
+    let stmts = MigrationStatement::from_diff(&diff, &Capability::POSTGRESQL);
+    let sql = serialize_migration(&stmts, "postgresql");
+
+    let expected: Vec<_> = (0..16)
+        .map(|i| format!("CREATE TYPE \"Status{i}\" AS ENUM ('a', 'b');"))
+        .collect();
+    assert_eq!(sql[..16], expected[..]);
 }
 
 // --- PostgreSQL: enum array column (`status[]`) ---
