@@ -1,5 +1,6 @@
 use super::Simplify;
-use toasty_core::stmt::{self, Expr, ResolvedRef};
+use crate::engine::stored_operand;
+use toasty_core::stmt::{self, Expr};
 
 impl Simplify<'_> {
     /// Post-lower rewrites of `<expr> IN (list)` whose subject is a column
@@ -30,36 +31,17 @@ impl Simplify<'_> {
         cast: &mut stmt::ExprCast,
         list: &mut Expr,
     ) -> Option<Expr> {
-        let expr_reference = cast.expr.as_expr_reference()?;
+        let column = stored_operand::decoded_column(&self.cx, cast)?;
 
-        let ResolvedRef::Column(column) = self.cx.resolve_expr_reference(expr_reference) else {
-            return None;
-        };
-
-        let schema = self.cx.schema();
-        match list {
-            Expr::Value(stmt::Value::List(values)) => {
-                for value in values {
-                    *value = column
-                        .ty
-                        .cast(schema, value.take())
-                        .expect("failed to cast value");
-                }
-            }
-            Expr::List(expr_list) => {
-                for item in &mut expr_list.items {
-                    let Expr::Value(value) = item else {
-                        return None;
-                    };
-                    *value = column
-                        .ty
-                        .cast(schema, value.take())
-                        .expect("failed to cast value");
-                }
+        let values: Vec<_> = match list {
+            Expr::Value(stmt::Value::List(values)) => std::mem::take(values),
+            Expr::List(expr_list) if expr_list.items.iter().all(Expr::is_value) => {
+                expr_list.items.drain(..).map(Expr::into_value).collect()
             }
             _ => return None,
-        }
+        };
 
-        Some(Expr::in_list(cast.expr.take(), list.take()))
+        let stored = stored_operand::to_stored_list(&self.cx, &column.ty, &values);
+        Some(Expr::in_list(cast.expr.take(), stmt::Value::List(stored)))
     }
 }

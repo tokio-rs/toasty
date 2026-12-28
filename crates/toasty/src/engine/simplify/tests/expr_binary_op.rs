@@ -25,6 +25,18 @@ struct UuidColumns {
     rhs: uuid::Uuid,
 }
 
+#[derive(toasty::Model)]
+struct NarrowColumns {
+    #[key]
+    id: String,
+
+    #[column(type = int(3))]
+    required: i64,
+
+    #[column(type = int(3))]
+    optional: Option<i64>,
+}
+
 #[cfg(feature = "rust_decimal")]
 #[derive(toasty::Model)]
 struct DecimalColumns {
@@ -79,6 +91,40 @@ fn equality_preserving_column_casts_are_stripped() {
     };
     assert!(result.lhs.is_column());
     assert!(result.rhs.is_column());
+}
+
+#[test]
+fn value_out_of_column_range_decides_comparison() {
+    use BinaryOp::*;
+
+    let schema = crate::engine::test_util::test_schema_with(&[NarrowColumns::schema()]);
+    let model = schema.app.model(NarrowColumns::id());
+    let simplify = Simplify::new(&schema, &toasty_core::driver::Capability::SQLITE);
+    let mut simplify = simplify.scope(model.as_root_unwrap());
+    let required = || Expr::column(ExprReference::column(0, 1));
+    let optional = || Expr::column(ExprReference::column(0, 2));
+
+    for (column, op, value, expected) in [
+        (optional(), Lt, i64::MAX, true.into()),
+        (optional(), Ge, i64::MAX, false.into()),
+        (optional(), Ne, i64::MIN, true.into()),
+        (optional(), Eq, i64::MIN, false.into()),
+        (optional(), Le, i64::MIN, Expr::is_null(optional())),
+        (optional(), Gt, i64::MIN, Expr::is_not_null(optional())),
+        (required(), Le, i64::MIN, false.into()),
+        (required(), Gt, i64::MIN, true.into()),
+    ] {
+        let cast = Expr::cast(column, Type::I64);
+        let value = Expr::Value(Value::I64(value));
+
+        let result = simplify.simplify_expr_binary_op(op, &mut cast.clone(), &mut value.clone());
+        assert_eq!(result.as_ref(), Some(&expected));
+
+        let commuted = op.commute().unwrap();
+        let result =
+            simplify.simplify_expr_binary_op(commuted, &mut value.clone(), &mut cast.clone());
+        assert_eq!(result, Some(expected));
+    }
 }
 
 #[cfg(feature = "rust_decimal")]

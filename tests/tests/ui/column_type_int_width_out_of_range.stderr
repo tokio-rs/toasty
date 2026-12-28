@@ -1,0 +1,11 @@
+error: integer column width must be between 1 and 8 bytes
+  --> tests/ui/column_type_int_width_out_of_range.rs:10:25
+   |
+10 |     #[column(type = int(9))]
+   |                         ^
+
+error: integer column width must be between 1 and 8 bytes
+  --> tests/ui/column_type_int_width_out_of_range.rs:13:26
+   |
+13 |     #[column(type = uint(0))]
+   |                          ^

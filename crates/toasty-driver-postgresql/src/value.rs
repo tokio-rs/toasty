@@ -707,6 +707,20 @@ impl ToSql for Value {
     to_sql_checked!();
 }
 
+/// Converts an integer to the narrower Rust type a PostgreSQL integer type
+/// binds as, failing instead of wrapping when it is out of range.
+fn narrow<T, V>(
+    value: V,
+    ty: &Type,
+) -> std::result::Result<T, Box<dyn std::error::Error + Sync + Send>>
+where
+    T: TryFrom<V>,
+    V: Copy + std::fmt::Display,
+{
+    T::try_from(value)
+        .map_err(|_| format!("integer {value} is out of range for PostgreSQL {ty}").into())
+}
+
 /// Free-fn form of `Value::to_sql` so the array-element closure can call it
 /// with a `&CoreValue` borrowed from the input slice — no per-element clone
 /// or wrapper construction.
@@ -725,7 +739,7 @@ fn value_to_sql(
         (stmt::Value::I16(value), &Type::INT8) => (*value as i64).to_sql(ty, out),
         (stmt::Value::I32(value), &Type::INT4) => value.to_sql(ty, out),
         (stmt::Value::I32(value), &Type::INT8) => (*value as i64).to_sql(ty, out),
-        (stmt::Value::I64(value), &Type::INT4) => (*value as i32).to_sql(ty, out),
+        (stmt::Value::I64(value), &Type::INT4) => narrow::<i32, _>(*value, ty)?.to_sql(ty, out),
         (stmt::Value::I64(value), &Type::INT8) => value.to_sql(ty, out),
         (stmt::Value::U8(value), &Type::INT2) => (*value as i16).to_sql(ty, out),
         (stmt::Value::U8(value), &Type::INT4) => (*value as i32).to_sql(ty, out),
@@ -733,19 +747,7 @@ fn value_to_sql(
         (stmt::Value::U16(value), &Type::INT4) => (*value as i32).to_sql(ty, out),
         (stmt::Value::U16(value), &Type::INT8) => (*value as i64).to_sql(ty, out),
         (stmt::Value::U32(value), &Type::INT8) => (*value as i64).to_sql(ty, out),
-        (stmt::Value::U64(value), &Type::INT8) => {
-            if *value > i64::MAX as u64 {
-                return Err(Box::new(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    format!(
-                        "u64 value {} exceeds i64::MAX ({}), cannot store in PostgreSQL BIGINT",
-                        value,
-                        i64::MAX
-                    ),
-                )));
-            }
-            (*value as i64).to_sql(ty, out)
-        }
+        (stmt::Value::U64(value), &Type::INT8) => narrow::<i64, _>(*value, ty)?.to_sql(ty, out),
         (stmt::Value::F32(value), &Type::FLOAT4) => value.to_sql(ty, out),
         (stmt::Value::F32(value), &Type::FLOAT8) => (*value as f64).to_sql(ty, out),
         (stmt::Value::F64(value), &Type::FLOAT4) => (*value as f32).to_sql(ty, out),
@@ -874,4 +876,20 @@ fn decode_macaddr8(raw: &[u8]) -> MacAddr8 {
         .try_into()
         .expect("invalid PostgreSQL MACADDR8 wire length");
     MacAddr8::from(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn narrowing_integer_out_of_range_is_an_error() {
+        let bind = |value, ty| value_to_sql(&value, ty, &mut BytesMut::new());
+
+        assert!(bind(CoreValue::I64(i64::from(i32::MAX)), &Type::INT4).is_ok());
+        assert!(bind(CoreValue::I64(i64::from(i32::MAX) + 1), &Type::INT4).is_err());
+        assert!(bind(CoreValue::I64(i64::from(i32::MIN) - 1), &Type::INT4).is_err());
+        assert!(bind(CoreValue::U64(i64::MAX as u64), &Type::INT8).is_ok());
+        assert!(bind(CoreValue::U64(u64::MAX), &Type::INT8).is_err());
+    }
 }

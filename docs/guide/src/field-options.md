@@ -72,8 +72,8 @@ Supported type values:
 | Type syntax | Database type |
 |---|---|
 | `boolean` | Boolean |
-| `int`, `i8`, `i16`, `i32`, `i64` | Integer (various sizes) |
-| `uint`, `u8`, `u16`, `u32`, `u64` | Unsigned integer |
+| `int(N)`, `i8`, `i16`, `i32`, `i64` | Integer of N bytes, 1 to 8 |
+| `uint(N)`, `u8`, `u16`, `u32`, `u64` | Unsigned integer of N bytes, 1 to 8 |
 | `text` | Text |
 | `varchar(N)` | Variable-length string with max length |
 | `json` | Native JSON on PostgreSQL and MySQL |
@@ -97,6 +97,18 @@ DynamoDB — using `#[column(type = varchar(100))]` with SQLite produces an
 error like
 `"unsupported feature: VARCHAR type is not supported by this database"`. If the
 requested size exceeds the database's maximum, Toasty reports that as well.
+
+An integer column can be narrower than its field, such as
+`#[column(type = int(3))]` on an `i64`. Writing a value the column cannot hold
+returns an error. Filters accept any value of the field type and compare
+numerically: `n < i64::MAX` matches every row, and `n == i64::MAX` matches
+none. In a comparison with a value the column cannot hold, `None` orders before
+that value: `n < i64::MAX` also matches `None`, and `n < i64::MIN` matches only
+`None`.
+
+A `belongs_to` foreign key must be stored the same way as the key it
+references. If one field declares `#[column(type = ...)]`, declare the same
+type on the other; otherwise schema creation fails.
 
 ## Default values
 

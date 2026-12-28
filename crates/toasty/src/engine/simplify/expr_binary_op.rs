@@ -1,4 +1,5 @@
 use super::Simplify;
+use crate::engine::stored_operand;
 use toasty_core::stmt::{self, Expr, ResolvedRef, VisitMut};
 
 impl Simplify<'_> {
@@ -115,10 +116,15 @@ impl Simplify<'_> {
             // cast shapes are handled during lowering
             // (`lower_expr_binary_op`); this rule fires only on the
             // post-lower column shape.
-            (Expr::Cast(cast), Expr::Value(value)) | (Expr::Value(value), Expr::Cast(cast))
-                if (op.is_eq() || op.is_ne()) && cast.from.is_none() && cast.expr.is_column() =>
+            (Expr::Cast(cast), Expr::Value(value))
+                if !op.is_arithmetic() && cast.from.is_none() && cast.expr.is_column() =>
             {
                 self.strip_decode_cast_comparison(op, cast, value)
+            }
+            (Expr::Value(value), Expr::Cast(cast))
+                if !op.is_arithmetic() && cast.from.is_none() && cast.expr.is_column() =>
+            {
+                self.strip_decode_cast_comparison(op.commute()?, cast, value)
             }
             // Decode-cast stripping on column-versus-column comparisons, such
             // as one embedded relation compared to another after both sides
@@ -166,28 +172,26 @@ impl Simplify<'_> {
         None
     }
 
-    /// Rewrites `cast(col, T) <eq/ne> const` so the conversion happens on
+    /// Rewrites `cast(col, T) <op> const` so the conversion happens on
     /// the constant instead of the column: converts `const` to `col`'s
-    /// stored type once, here, and emits `col <eq/ne> const'` so the driver
+    /// stored type once, here, and emits `col <op> const'` so the driver
     /// compares the bare column against the converted constant rather than
-    /// casting the column on every row.
-    ///
-    /// The target type comes from the referenced column, not from
-    /// `Capability::native_type_for(T)`: a `#[column(type = ...)]` override
-    /// can store the value in a different type than the backend's default
-    /// (e.g. a text-stored UUID on SQLite, whose default UUID storage is a
-    /// blob). Bails on anything that does not resolve to a physical column.
-    fn strip_decode_cast_comparison(
+    /// casting the column on every row. A constant the column cannot hold
+    /// decides the comparison instead. Bails on anything that does not resolve
+    /// to a physical column.
+    pub(super) fn strip_decode_cast_comparison(
         &mut self,
         op: stmt::BinaryOp,
         cast: &mut stmt::ExprCast,
         value: &mut stmt::Value,
     ) -> Option<Expr> {
-        let expr_reference = cast.expr.as_expr_reference()?;
+        let column = stored_operand::decoded_column(&self.cx, cast)?;
 
-        let ResolvedRef::Column(column) = self.cx.resolve_expr_reference(expr_reference) else {
-            return None;
-        };
+        if let Some(result) =
+            stored_operand::out_of_range_comparison(&self.cx, op, cast, &column.ty, value)
+        {
+            return Some(result);
+        }
 
         let value = column
             .ty

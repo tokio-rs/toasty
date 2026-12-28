@@ -168,3 +168,122 @@ pub async fn specify_uuid_as_bytes(test: &mut Test) -> Result<()> {
     }
     Ok(())
 }
+
+/// `int(N)` and `uint(N)` accept widths that have no Rust counterpart. The
+/// driver must bind and read them like the next wider standard width.
+#[driver_test]
+pub async fn specify_non_standard_integer_widths(test: &mut Test) -> Result<()> {
+    #[derive(Debug, toasty::Model)]
+    struct Item {
+        #[key]
+        #[auto]
+        id: uuid::Uuid,
+
+        #[column(type = int(3))]
+        small: i32,
+
+        #[column(type = uint(3))]
+        small_unsigned: u32,
+
+        #[column(type = int(6))]
+        large: i64,
+
+        #[column(type = uint(5))]
+        large_unsigned: u64,
+    }
+
+    let mut db = test.setup_db(models!(Item)).await;
+
+    let created = Item::create()
+        .small(-8_388_608)
+        .small_unsigned(16_777_215)
+        .large(-140_737_488_355_328)
+        .large_unsigned(1_099_511_627_775)
+        .exec(&mut db)
+        .await?;
+
+    let read = Item::get_by_id(&mut db, &created.id).await?;
+    assert_eq!(read.small, -8_388_608);
+    assert_eq!(read.small_unsigned, 16_777_215);
+    assert_eq!(read.large, -140_737_488_355_328);
+    assert_eq!(read.large_unsigned, 1_099_511_627_775);
+    Ok(())
+}
+
+#[driver_test]
+pub async fn filter_embedded_uuid_as_text(test: &mut Test) -> Result<()> {
+    #[derive(Debug, Clone, PartialEq, toasty::Embed)]
+    struct Owner {
+        #[column(type = text)]
+        id: uuid::Uuid,
+
+        name: String,
+    }
+
+    #[derive(Debug, toasty::Model)]
+    struct Item {
+        #[key]
+        #[auto]
+        id: uuid::Uuid,
+
+        owner: Owner,
+    }
+
+    let mut db = test.setup_db(models!(Item)).await;
+
+    let owner = Owner {
+        id: uuid::Uuid::new_v4(),
+        name: "a".to_string(),
+    };
+    let item = Item::create().owner(owner.clone()).exec(&mut db).await?;
+    Item::create()
+        .owner(Owner {
+            id: uuid::Uuid::new_v4(),
+            name: "a".to_string(),
+        })
+        .exec(&mut db)
+        .await?;
+
+    let read = Item::filter(Item::fields().owner().eq(owner))
+        .exec(&mut db)
+        .await?;
+    assert_eq!(read.len(), 1);
+    assert_eq!(read[0].id, item.id);
+    Ok(())
+}
+
+/// `BETWEEN` compares the stored form whether the column type is the
+/// driver's default for the field type or a declared one.
+#[driver_test(requires(scan))]
+pub async fn filter_uuid_between(test: &mut Test) -> Result<()> {
+    #[derive(Debug, toasty::Model)]
+    struct Item {
+        #[key]
+        id: i64,
+
+        native: uuid::Uuid,
+
+        #[column(type = text)]
+        text: uuid::Uuid,
+    }
+
+    let mut db = test.setup_db(models!(Item)).await;
+    let uuid = |n: i64| uuid::Uuid::from_u128(n as u128);
+    for n in 0..4 {
+        Item::create()
+            .id(n)
+            .native(uuid(n))
+            .text(uuid(n))
+            .exec(&mut db)
+            .await?;
+    }
+
+    for field in [Item::fields().native(), Item::fields().text()] {
+        let filter = field.between(uuid(1), uuid(2));
+        let items = Item::filter(filter.clone()).exec(&mut db).await?;
+        assert_struct!(items, #({ id: 1 }, { id: 2 }));
+        let items = Item::filter(filter.not()).exec(&mut db).await?;
+        assert_struct!(items, #({ id: 0 }, { id: 3 }));
+    }
+    Ok(())
+}
