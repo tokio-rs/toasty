@@ -78,12 +78,20 @@ fn two_values_unchanged() {
 }
 
 #[test]
-fn two_exprs_unchanged() {
-    // `in_list(arg(0), list([arg(1), arg(2)]))`, multiple items, not simplified
-    let mut expr = in_list(Expr::arg(0), expr_list(vec![Expr::arg(1), Expr::arg(2)]));
-    let result = fold_expr_in_list(&mut expr);
+fn non_constant_items_become_equalities() {
+    // `in_list(arg(0), list([1, arg(1)])) → eq(arg(0), 1) or eq(arg(0), arg(1))`
+    let mut expr = in_list(
+        Expr::arg(0),
+        expr_list(vec![Expr::from(1i64), Expr::arg(1)]),
+    );
 
-    assert!(result.is_none());
+    assert_eq!(
+        fold_expr_in_list(&mut expr),
+        Some(Expr::or_from_vec(vec![
+            Expr::eq(Expr::arg(0), 1i64),
+            Expr::eq(Expr::arg(0), Expr::arg(1)),
+        ]))
+    );
 }
 
 #[test]

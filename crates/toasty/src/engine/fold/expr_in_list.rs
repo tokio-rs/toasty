@@ -1,7 +1,7 @@
 use toasty_core::stmt::{self, Expr, Value, ValueSet};
 
 /// Cheap canonicalization for `x IN (..)`: empty list → false, null
-/// propagation, literal dedup, single-item collapse.
+/// propagation, literal dedup, equality rewrites.
 ///
 /// Heavyweight rewrites (model-reference → primary-key-reference) live in
 /// `simplify/expr_in_list.rs` and run after this fold pass on canonical
@@ -25,34 +25,28 @@ pub(super) fn fold_expr_in_list(expr: &mut stmt::ExprInList) -> Option<Expr> {
         values.retain(|v| seen.insert(v.clone()));
     }
 
-    // Rewrite single-item lists into equalities.
-    rewrite_expr_in_list_with_single_item(expr)
+    rewrite_expr_in_list_as_equalities(expr)
 }
 
-fn rewrite_expr_in_list_with_single_item(expr: &mut stmt::ExprInList) -> Option<Expr> {
-    let rhs = match &mut *expr.list {
-        Expr::Value(value) => {
-            let values = match value {
-                Value::List(value) => &value[..],
-                _ => todo!("{value:#?}"),
-            };
-
-            if values.len() != 1 {
-                return None;
-            }
-
-            Expr::Value(values[0].clone())
+/// Rewrites a single-item list into an equality, and a list with an item that
+/// is not a constant, such as another field, into one equality per item:
+/// `x in (1, y)` → `x = 1 or x = y`. An `IN` list that reaches a driver holds
+/// constants only.
+fn rewrite_expr_in_list_as_equalities(expr: &mut stmt::ExprInList) -> Option<Expr> {
+    match &mut *expr.list {
+        Expr::Value(Value::List(values)) if values.len() == 1 => {
+            Some(Expr::eq(expr.expr.take(), values.remove(0)))
         }
-        Expr::List(expr_list) => {
-            if expr_list.items.len() != 1 {
-                return None;
-            }
-
-            expr_list.items[0].take()
+        Expr::List(list) if list.items.len() == 1 => {
+            Some(Expr::eq(expr.expr.take(), list.items.remove(0)))
         }
-        Expr::Record(_) => todo!("should not happen"),
-        _ => return None,
-    };
-
-    Some(Expr::eq(expr.expr.take(), rhs))
+        Expr::List(list) if expr.expr.is_stable() && !list.items.iter().all(Expr::is_value) => {
+            let items = std::mem::take(&mut list.items);
+            let equalities = items
+                .into_iter()
+                .map(|item| Expr::eq((*expr.expr).clone(), item));
+            Some(Expr::or_from_vec(equalities.collect()))
+        }
+        _ => None,
+    }
 }
