@@ -146,6 +146,12 @@ struct User {
 
 This maps to a table named `people` instead of the default `users`.
 
+PostgreSQL limits identifiers to 63 bytes and MySQL to 64 characters, counted
+after any `table_name_prefix` is added. MySQL rejects a longer table name.
+PostgreSQL truncates it without an error, so Toasty rejects two table names
+that become equal once truncated with an `invalid_schema` error when the
+schema is built.
+
 > **Runnable example:** [`cms-article-fields`] covers field options — defaults, auto timestamps, `Json<T>`, a queryable `Vec<scalar>`, and deferred columns.
 
 

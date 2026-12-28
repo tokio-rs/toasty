@@ -192,6 +192,22 @@ isolation on those backends.
 walks backwards from a page cursor. DynamoDB cannot do this;
 PostgreSQL (like the other SQL backends) can.
 
+**Identifiers are limited to 63 bytes.** PostgreSQL truncates a longer
+table, column, index, or enum type name without an error. Toasty accepts
+such a name unless two names collide once truncated: two column names in
+one table, two table or index names, or two table or enum type names. It
+rejects those with an `invalid_schema` error when the schema is built.
+
+Generated index names never reach the limit: Toasty shortens them and
+appends a hash suffix.
+
+**Tables share a namespace with indices and enum types.** An index
+cannot take a table's name, and neither can an enum type, because each
+table also creates a row type of its name. Toasty rejects such a schema
+with an `invalid_schema` error when it is built, including when the
+names are generated: an `enum People` gets the type name `people`, the
+same as the table of a `Person` model.
+
 ## Migrations
 
 The migration generator emits DDL that PostgreSQL can apply inside a

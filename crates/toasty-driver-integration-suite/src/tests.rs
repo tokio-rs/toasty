@@ -111,6 +111,8 @@ pub mod relation_preload_filter;
 pub mod relation_preload_options;
 pub mod relation_via_mutation_runtime_error;
 pub mod scan_no_index;
+pub mod schema_identifier_length;
+pub mod schema_identifier_namespace;
 pub mod select_projection;
 pub mod select_projection_belongs_to;
 pub mod select_projection_embed;

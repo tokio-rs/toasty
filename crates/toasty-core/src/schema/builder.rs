@@ -1,3 +1,4 @@
+mod identifier_collisions;
 mod table;
 
 use super::{Result, app, db, mapping};
@@ -172,6 +173,7 @@ impl Builder {
 
         // Verify the schema structure
         schema.verify()?;
+        identifier_collisions::verify_no_identifier_collisions(&schema.db, db)?;
 
         Ok(schema)
     }

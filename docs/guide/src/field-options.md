@@ -31,6 +31,11 @@ CREATE TABLE users (
 );
 ```
 
+PostgreSQL limits column names to 63 bytes and MySQL to 64 characters. MySQL
+rejects a longer name. PostgreSQL truncates it without an error, so Toasty
+rejects two column names in one table that become equal once truncated with an
+`invalid_schema` error when the schema is built.
+
 ## Explicit column types
 
 Toasty infers the column type from the Rust field type. Use

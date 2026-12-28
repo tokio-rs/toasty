@@ -265,6 +265,10 @@ let users = User::filter(User::fields().email().like("%@example.com"))
     .await?;
 ```
 
+**Tables and indices share a namespace.** An index cannot take a table's
+name. Toasty rejects such a schema with an `invalid_schema` error when it
+is built.
+
 ## In-memory databases
 
 The `sqlite::memory:` URL opens an ephemeral database that lives only

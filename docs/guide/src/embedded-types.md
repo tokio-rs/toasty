@@ -200,6 +200,9 @@ CREATE TABLE users (
 
 The `Address` struct has no table of its own. Its `street` and `city` fields
 become `address_street` and `address_city` columns in the `users` table.
+A flattened name must not match another column of the table: an `address_city`
+field next to this `address` field is rejected with an `invalid_schema` error
+when the schema is built.
 
 ### Creating records with embedded structs
 
@@ -313,6 +316,14 @@ struct Task {
 The `status` column stores `pending`, `active`, or `done`. PostgreSQL uses a
 named enum type, MySQL uses `ENUM`, and SQLite uses `TEXT` with a check
 constraint. DynamoDB stores the label as a string attribute.
+
+The PostgreSQL enum type name defaults to the enum's name in snake case
+(`status` here). Set it with `#[column(type = enum("task_status"))]` on the
+enum. Any `table_name_prefix` is prepended to it. PostgreSQL truncates a type
+name longer than 63 bytes, so Toasty rejects two type names that become equal
+once truncated with an `invalid_schema` error when the schema is built. Each
+PostgreSQL table also creates a type of its name, so Toasty rejects an enum type
+named like a table the same way.
 
 Use it like any other field:
 
