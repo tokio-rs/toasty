@@ -365,6 +365,8 @@ impl Expand<'_> {
                 self.expand_discriminant_value_expr(&variant.attrs.discriminant);
 
             selectors.push(quote_spanned! { span=>
+                // Carries the variant span, so Clippy lints it as user code.
+                #[allow(clippy::unused_self)]
                 #vis fn #method_ident(self) -> #builder_ident {
                     let mut slots = Vec::with_capacity(#slot_count);
                     slots.push(#discriminant_expr);
